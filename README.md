@@ -24,6 +24,22 @@ the phase plan.
 - [Implementation plan](plan/README.md) — phase-wise execution plan for the
   Antigravity and OpenCode targets.
 
+## The Latveria model
+
+The project's metaphor maps to real engineering responsibilities:
+
+| Latveria concept | Engineering equivalent |
+| :--- | :--- |
+| The ruler | Human owner or engineering authority |
+| Central command | Orchestrator |
+| Doombots | Specialized coding and review agents |
+| The kingdom's laws | Policies, permissions and constraints |
+| Royal archives | Project context, knowledge and memory |
+| Factories | Isolated execution workspaces |
+| Inspectors | Code, UX, security and test reviewers |
+| Royal council | Approval and escalation mechanism |
+| Completed invention | Verified pull request or delivery artifact |
+
 ## License
 
 MIT. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
