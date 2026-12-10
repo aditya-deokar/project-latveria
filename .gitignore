@@ -1,0 +1,8 @@
+# Latveria runtime state
+/latveria/jobs/
+/.worktrees/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
