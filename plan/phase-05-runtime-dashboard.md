@@ -2,7 +2,7 @@
 
 **Milestone:** M1 Antigravity MVP · **Effort:** L · **Depends on:** 02 (rebrand), state decision; 04 for frozen agent names · **Serves:** TP Phase 5, vision §5.3–5.8/§6 principles 3, 5, 6, 9
 
-**Status:** ◐ Implemented (2026-12-10) — all exit criteria verified except the dashboard's visual render (no browser connected in this environment).
+**Status:** ✅ Complete (2026-12-10) — the dashboard was visually verified in the in-app browser during the Phase 07 session.
 
 ---
 
@@ -99,7 +99,7 @@ Options:
 - [x] `python latveria/bin/gate.py --job <sample>` produces pass/fail evidence without any Claude hook.
 - [x] No transcript scanning, no `CLAUDE_*` env vars, no POSIX-only assumptions.
 - [x] `job.py --dry-run start <sample-issue>` creates a worktree, writes `job.json`, runs gate, and stops cleanly. *(Interpreted as the dry-run lifecycle: covered end-to-end by the integration suite `latveria/tests/test_engine.py` (create → worktree → gate → review → merge) rather than by a single `start` invocation, since the worktree is created on intake acceptance.)*
-- [ ] Dashboard renders a sample job with Latveria branding. **Blocked: no browser connected in this environment.** Static verification passed (JS parses, page and job data served with HTTP 200).
+- [x] Dashboard renders a sample job with Latveria branding. *(Verified in the in-app browser on 2026-12-10: title, seven chambers with agent names/tiers, job cards with links/risk/cost/elapsed, needs-human flag. The demo fixture's missing review files show as pending chips.)*
 - [x] Grep for `factory|claude|fable|opus|sonnet|haiku` in `latveria/` returns nothing.
 
 ---

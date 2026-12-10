@@ -88,9 +88,9 @@ Supporting references:
 | 02 Rebranding | ✅ Complete (2026-12-10) |
 | 03 Antigravity scaffold | ◐ Implemented; `agy` validation pending (CLI not installed) |
 | 04 Skills, agents & rules | ◐ Implemented; runtime checks pending (`agy` not installed) |
-| 05 Runtime & dashboard | ◐ Implemented; dashboard visual check pending (no browser connected) |
+| 05 Runtime & dashboard | ✅ Complete (2026-12-10) |
 | 06 Verify, package, install | ◐ Repo+local checks done; Antigravity install/e2e blocked (`agy` unavailable) |
-| 07 OpenCode target | ☐ Not started |
+| 07 OpenCode target | ◐ Implemented; plugin loads live; `/latveria` invocation & Antigravity-side checks pending |
 | 08 Pilot & metrics | ☐ Not started |
 | 09 Adapter architecture | ☐ Not started |
 | 10 Release & distribution | ☐ Not started |

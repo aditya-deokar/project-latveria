@@ -50,7 +50,17 @@ agy plugin list
 Or copy this folder into `.agents/plugins/latveria/` (workspace) or
 `~/.gemini/config/plugins/latveria/` (global).
 
-OpenCode: planned for Phase 07 (`.opencode/plugins/latveria/`).
+OpenCode (V2):
+
+The plugin lives at `.opencode/plugins/latveria/` and auto-loads when this
+repository is the workspace. It registers the `/latveria` command, the eight
+Doombot subagents, and the `latveria_*` engine tools (job, gate, route,
+status). Optional model-tier mapping goes in `.opencode/latveria-models.json`
+(`{"pro": "provider/model", "flash": "provider/fast-model"}`; an absent tier
+inherits the session model).
+
+For contributors, install the plugin's TypeScript types with
+`npm install` inside `.opencode/plugins/latveria/` before running `tsc`.
 
 ## Quick start (when M1 lands)
 

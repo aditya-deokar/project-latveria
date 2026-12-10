@@ -7,3 +7,6 @@
 __pycache__/
 *.pyc
 .venv/
+
+# Node / TypeScript (OpenCode plugin)
+node_modules/

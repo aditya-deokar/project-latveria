@@ -1,0 +1,17 @@
+{
+  "name": "latveria-opencode",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Project Latveria for OpenCode: drives the shared Latveria engine from the OpenCode server.",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "files": [
+    "index.ts",
+    "agents.ts",
+    "bridge.ts"
+  ],
+  "dependencies": {
+    "@opencode/plugin": "latest"
+  }
+}

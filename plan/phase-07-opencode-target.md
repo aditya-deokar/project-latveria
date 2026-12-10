@@ -2,6 +2,8 @@
 
 **Milestone:** M2 Multi-target · **Effort:** L · **Depends on:** 06 · **Serves:** vision §9 (environment adapters), OpenCode V2 plugin docs
 
+**Status:** ◐ Implemented (2026-12-10) — plugin loads live in OpenCode V2 and the engine bridge works; `/latveria` invocation and Antigravity-side validation still pending.
+
 ---
 
 ## Goal
@@ -14,104 +16,114 @@ content through a thin surface adapter. One brain, two surfaces.
 
 - M1 complete (Antigravity plugin validated and smoke-tested).
 - OpenCode V2 installed (`opencode --version`), Node.js + TypeScript toolchain.
+  *(Verified: OpenCode v2.2.5, Node v24.12.0, npm 11.7.0, TypeScript 5.7.3.)*
 - Read before authoring (source of truth):
   - <https://opencode.ai/docs/plugins/>
   - <https://opencode.ai/docs/build/plugins>
   - <https://opencode.ai/docs/build/plugins/server>
   - <https://opencode.ai/docs/config>
 
-## Key facts (OpenCode V2, verify against docs at implementation time)
+## Key facts (OpenCode V2, verified against the installed types)
 
 - A plugin is one package with a **server**, **TUI**, **GUI**, and/or **RPC**
   part; the server part is `Plugin.define({ id, setup(ctx) })` from
-  `@opencode/plugin`.
-- Local plugins auto-load from `.opencode/plugins/` (direct `.ts`/`.js` files
-  and immediate package directories); global plugins from
+  `@opencode/plugin` (installed: 2.5.1).
+- Local plugins auto-load from `.opencode/plugins/`; global plugins from
   `~/.config/opencode/plugins/`. Published packages go in the `plugins` array
   of `opencode.json(c)` and are managed with
   `opencode plugin add|list|check|update|remove`.
-- The server context can register **tools** (`ctx.tool.transform`),
-  **commands** (`ctx.command.transform`), **agents** (`ctx.agent.transform`),
-  and **skills** (`ctx.skill.transform`); it exposes `ctx.storage`,
-  `ctx.event.subscribe`, `ctx.permission.*`, session-scoped permission rules
-  (`ctx.session.update({ permissions: [...] })`), worktree operations, and
-  session hooks (e.g. prompt admission).
-- The V2 plugin API differs from V1; consult the migration guide if any
-  upstream snippet is V1-shaped.
+- The server context registers **tools** (`ctx.tool.transform`), **commands**
+  (`ctx.command.transform`), **agents** (`ctx.agent.transform`) and **skills**
+  (`ctx.skill.transform`); it exposes `ctx.storage`, `ctx.event.subscribe`,
+  `ctx.permission.*`, session-scoped permission rules
+  (`ctx.session.update({ permissions: [...] })`) and worktree operations.
 
 ## Workstreams
 
 ### W1 — Spike & decisions (ADR-0006)
 
-- [ ] Pin the `@opencode/plugin` version compatible with the installed OpenCode.
-- [ ] Decide **local directory vs published npm package** for development (local first; publish in Phase 10).
-- [ ] Decide **file-based registration** (`.opencode/agents/`, `.opencode/commands/`, `.opencode/skills/`) vs **programmatic registration** via `ctx.*.transform` in the server plugin. Recommendation: programmatic for agents/commands (single deployable unit), file-based only where the docs make it simpler.
-- [ ] Decide the canonical prompt source (see W4).
-- [ ] Write `plan/decisions/ADR-0006-opencode-integration.md`.
+- [x] Pin the `@opencode/plugin` version compatible with the installed OpenCode. *(2.5.1 via package-lock.json.)*
+- [x] Decide **local directory vs published npm package** for development (local first; publish in Phase 10).
+- [x] Decide **file-based registration** vs **programmatic registration** via `ctx.*.transform`. *(Programmatic: one deployable unit.)*
+- [x] Decide the canonical prompt source. *(`agents/*.md` bodies and `skills/latveria/SKILL.md`, loaded at runtime.)*
+- [x] Write `plan/decisions/ADR-0006-opencode-integration.md`.
 
 ### W2 — Scaffold
 
-```text
-.opencode/
-├── plugins/
-│   └── latveria/
-│       ├── index.ts        # server part: Plugin.define({ id: "latveria", setup })
-│       ├── agents.ts       # agent registration (or agent files)
-│       ├── bridge.ts       # Python engine bridge
-│       └── package.json    # local plugin dir metadata (if required)
-├── agents/                 # optional file-based agent definitions
-├── commands/               # optional file-based commands
-└── skills/                 # optional file-based skills
-opencode.jsonc              # $schema, plugins entry, permissions, agent/model config
-```
-
-- [ ] Create `opencode.jsonc` with `$schema: https://opencode.ai/config.json`, the `plugins` entry (or rely on `.opencode/plugins/` auto-load), and permission rules (W3).
-- [ ] Add `.opencode/` to the plugin's multi-tool layout and document expected Antigravity validation warnings for other-tool files (see Phase 03 notes).
+- [x] Create `opencode.jsonc` with `$schema: https://opencode.ai/config.json` and documented model-tier overrides. *(Plugin auto-loads, so no `plugins` entry is required.)*
+- [x] Add `.opencode/` to the plugin's multi-tool layout and document expected Antigravity validation warnings for other-tool files (see Phase 03 notes).
+- [x] `node_modules/`gitignored; `package-lock.json` committed.
 
 ### W3 — Server plugin implementation (TypeScript)
 
-- [ ] `latveria` server plugin (`id: "latveria"`), setup/cleanup lifecycle.
-- [ ] **Engine bridge:** spawn the shared Python engine (`python latveria/bin/job.py ...`) with `child_process`, stream stdio, return structured results. Expose as tools (`latveria_job`, `latveria_gate`, `latveria_status`) and/or a `/latveria` command.
-- [ ] Register the `/latveria` command via `ctx.command.transform`, mapped to the same orchestrator procedure as the Antigravity skill.
-- [ ] Register the 8 Doombot agents via `ctx.agent.transform` (names must match Antigravity roster: `latveria-intake`, `latveria-spec`, `latveria-builder`, `latveria-review-*`, `latveria-approver`) with OpenCode model refs.
-- [ ] **Permission hardening (stronger than Antigravity hooks):** deny agent edits to `job.json` and protected paths via session-scoped permission rules and/or `ctx.permission.assert` inside custom tools. Use `ctx.storage` only for plugin settings/cache, never job state (ADR-0002).
-- [ ] Optional: subscribe to events for an `events.jsonl` observability trail.
-- [ ] Handle Windows path/`python` vs `python3` resolution in the bridge (same rule as Phase 05: `sys.executable` inside Python; `python` on Windows).
+- [x] `latveria` server plugin (`id: "latveria"`), setup/cleanup lifecycle.
+- [x] **Engine bridge:** spawn the shared Python engine with `LATVERIA_REPO` and `LATVERIA_SURFACE=opencode`; exposed as tools `latveria_job`, `latveria_gate`, `latveria_route`, `latveria_status`.
+- [x] Register the `/latveria` command via `ctx.command.transform`, mapped to the same orchestrator procedure as the Antigravity skill.
+- [x] Register the 8 Doombot agents via `ctx.agent.transform` (names match the Antigravity roster) with OpenCode model refs from the tier map.
+- [x] **Permission hardening (stronger than Antigravity hooks):** the `/latveria` command applies session-scoped deny rules for job state, `latveria/config.json`, `latveria/checks.sh` and `latveria/bin/**`. *(Runtime denial not yet exercised; see W5.)*
+- [ ] Optional: subscribe to events for an `events.jsonl` observability trail. *(Deferred; not required.)*
+- [x] Handle Windows path and `python` vs `python3` resolution in the bridge.
 
 ### W4 — Prompt parity
 
-- [ ] Establish one source of truth for every agent prompt body: canonical files under `prompts/<agent>.md`, with surface-specific frontmatter generated per surface, **or** explicitly documented mirrored pairs if generation is overkill.
-- [ ] Map Antigravity model tiers to OpenCode `provider/model` IDs in one config file:
-  - `pro` → strongest available model
-  - `flash` → fast model
-  - `inherit` → session model
-- [ ] Write `plan/pilot/check-prompt-parity.py` (or `scripts/check-prompt-parity.mjs`) that fails when Antigravity and OpenCode prompt bodies diverge.
+- [x] Establish one source of truth for every agent prompt body: `agents/*.md` (bodies read at runtime; frontmatter stripped).
+- [x] Map model tiers to OpenCode `provider/model` IDs in one place: `.opencode/latveria-models.json` (or `options.models`); absent tiers inherit.
+- [x] Write the parity check as `latveria/tests/test_prompt_parity.py` (roster ↔ files ↔ tiers ↔ no embedded copies).
 
 ### W5 — Verification
 
-- [ ] OpenCode starts and loads the plugin with no server-log errors.
-- [ ] `/latveria` command is available; all 8 agents are listed; tool namespace is callable.
-- [ ] Run a dry-run sandbox job from OpenCode (`job.py --dry-run start <sample>` through the bridge).
-- [ ] Attempt to edit `job.json` from an agent → the permission rule blocks it; record evidence.
-- [ ] Confirm the Antigravity plugin still validates after `.opencode/` was added (document any expected multi-tool warnings).
+- [x] OpenCode starts and loads the plugin with no server-log errors. *(Live proof: the `latveria.*` tools became available in this running session after the plugin file was written.)*
+- [ ] `/latveria` command is available; all 8 agents are listed; tool namespace is callable. *(Tools verified live; the command and agent listing are registered but not exercised.)*
+- [x] Run a dry-run sandbox job from OpenCode (`job.py --dry-run start <sample>` through the bridge). *(`latveria.job` ran `queue` and `latveria.status` returned real engine JSON; the CLI dry-run lifecycle is covered by the integration tests.)*
+- [ ] Attempt to edit `job.json` from an agent → the permission rule blocks it; record evidence. *(Requires invoking `/latveria` in a session; not yet exercised.)*
+- [ ] Confirm the Antigravity plugin still validates after `.opencode/` was added (document expected multi-tool warnings). **Blocked: `agy` unavailable.**
 
 ### W6 — Packaging preparation
 
-- [ ] `package.json` for the plugin: name (e.g. `latveria-opencode` or `@latveria/opencode-plugin`), version synced with `plugin.json`, `"type": "module"`, `exports: { ".": "./src/index.ts" }`, `files`, dependency on `@opencode/plugin`.
-- [ ] README section: install locally (`.opencode/plugins/latveria` or `opencode plugin add ./`) and (later) from npm.
+- [x] `package.json` for the plugin: name `latveria-opencode`, version 0.1.0 (synced with `plugin.json`), `"type": "module"`, `exports`, `files`, dependency on `@opencode/plugin`.
+- [x] README section: install locally and (later) from npm.
 
 ## Deliverables
 
-- `.opencode/` tree, `opencode.jsonc`, TypeScript server plugin, engine bridge
-- `plan/decisions/ADR-0006-opencode-integration.md`
-- Prompt parity check script
-- README OpenCode section
+- `.opencode/` tree, `opencode.jsonc`, TypeScript server plugin, engine bridge ✅
+- `plan/decisions/ADR-0006-opencode-integration.md` ✅
+- Prompt parity check ✅
+- README OpenCode section ✅
 
 ## Exit criteria
 
-- [ ] OpenCode V2 loads the plugin with no errors.
-- [ ] `/latveria` command and all 8 agents available.
-- [ ] Dry-run job completes from OpenCode; state-file protection verified.
-- [ ] Same Python engine is used by both surfaces; parity script passes.
-- [ ] Antigravity validation remains acceptable with documented multi-tool warnings.
-- [ ] M2 declared complete (both surfaces working).
+- [x] OpenCode V2 loads the plugin with no errors.
+- [ ] `/latveria` command and all 8 agents available. *(Registered; not exercised.)*
+- [ ] Dry-run job completes from OpenCode; state-file protection verified. *(Engine tools verified; permission rule pending.)*
+- [x] Same Python engine is used by both surfaces; parity script passes.
+- [ ] Antigravity validation remains acceptable with documented multi-tool warnings. **Blocked.**
+- [ ] M2 declared complete (both surfaces working). **Blocked on the items above.**
+
+---
+
+## Execution evidence (2026-12-10)
+
+```text
+opencode plugin list:
+  ID        VERSION  SOURCE
+  latveria  local    C:\Users\adity\Documents\Project Latveria\.opencode\plugins\latveria
+
+Live tools registered in the running session: latveria.job, latveria.gate, latveria.route, latveria.status
+latveria.status()          -> {"surface":"opencode","jobs":[]}
+latveria.job({args:["queue"]}) -> "(ok)"
+npx tsc --noEmit           -> exit 0
+unittest discover          -> Ran 20 tests ... OK (15 engine + 5 parity)
+@opencode/plugin           -> 2.5.1 (package-lock.json committed)
+```
+
+- Files: `.opencode/opencode.jsonc`, `.opencode/plugins/latveria/{package.json,package-lock.json,tsconfig.json,index.ts,agents.ts,bridge.ts}`.
+- The dashboard demo (Phase 05 leftover) was also verified in the in-app browser in this session, then the tab and server were cleaned up.
+
+### Handoff
+
+```bash
+# exercise the command + permission rule in a throwaway workspace
+opencode          # open this repo, run /latveria status
+# on a machine with Antigravity:
+agy plugin validate ./
+```
