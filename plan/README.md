@@ -91,6 +91,6 @@ Supporting references:
 | 05 Runtime & dashboard | ✅ Complete (2026-12-10) |
 | 06 Verify, package, install | ◐ Repo+local checks done; Antigravity install/e2e blocked (`agy` unavailable) |
 | 07 OpenCode target | ◐ Implemented; plugin loads live; `/latveria` invocation & Antigravity-side checks pending |
-| 08 Pilot & metrics | ☐ Not started |
+| 08 Pilot & metrics | ◐ Harness ready; pilot run awaiting real issues & both surfaces |
 | 09 Adapter architecture | ☐ Not started |
 | 10 Release & distribution | ☐ Not started |
