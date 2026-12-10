@@ -114,7 +114,7 @@ Roster and tiers are canonical in `plan/rebrand-map.md` §3:
 - **Protected paths** keep a job branch from weakening its own checks.
 - **Merge authority** stays in the engine (`job.py merge` → `gh pr merge`);
   agents never mark a PR ready or merge it.
-- **Surfaces differ in enforcement:** Antigravity agent tool allowlists plus
+- **Surfaces differ in enforcement:** Antigravity allowlists tools per agent, plus
   fail-open lifecycle hooks; OpenCode permission rules can hard-block tool calls
   (Phase 07). In both cases the engine gate is authoritative.
 - **Fail safe:** uncertainty, risk, or missing permission escalates to

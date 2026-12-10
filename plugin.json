@@ -16,9 +16,9 @@
   "license": "MIT",
   "keywords": [
     "autonomous-agents",
-    "software-factory",
     "orchestration",
     "code-review",
-    "github-issues"
+    "github-issues",
+    "multi-agent"
   ]
 }

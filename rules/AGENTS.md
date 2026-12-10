@@ -12,6 +12,9 @@ These rules are always on while the Latveria plugin is enabled.
   refuses illegal moves with a reason.
 - When the engine refuses a move, fix the cause or stop and report it. Never
   work around the state machine.
+- The `/latveria` skill is the only orchestrator. Doombots never spawn other
+  Doombots (except the host browser subagent for visual checks), never merge a
+  PR and never mark one ready.
 
 ## Isolation
 
@@ -19,6 +22,8 @@ These rules are always on while the Latveria plugin is enabled.
   linters, scanners and checks.
 - Each agent works only in its job's worktree and writes only the file(s) its
   role designates (for example `round-<N>/review-code.md`).
+- Agents push only their job branch (`latveria/<job-id>`) and never change the
+  main checkout outside the engine.
 
 ## Protected paths
 
