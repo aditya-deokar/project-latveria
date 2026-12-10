@@ -84,7 +84,7 @@ Supporting references:
 
 | Phase | Status |
 | :--- | :--- |
-| 01 Legal & IP | ☐ Not started |
+| 01 Legal & IP | ✅ Complete (2026-12-10) |
 | 02 Rebranding | ☐ Not started |
 | 03 Antigravity scaffold | ☐ Not started |
 | 04 Skills, agents & rules | ☐ Not started |
