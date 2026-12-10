@@ -89,7 +89,7 @@ Supporting references:
 | 03 Antigravity scaffold | ◐ Implemented; `agy` validation pending (CLI not installed) |
 | 04 Skills, agents & rules | ◐ Implemented; runtime checks pending (`agy` not installed) |
 | 05 Runtime & dashboard | ◐ Implemented; dashboard visual check pending (no browser connected) |
-| 06 Verify, package, install | ☐ Not started |
+| 06 Verify, package, install | ◐ Repo+local checks done; Antigravity install/e2e blocked (`agy` unavailable) |
 | 07 OpenCode target | ☐ Not started |
 | 08 Pilot & metrics | ☐ Not started |
 | 09 Adapter architecture | ☐ Not started |
