@@ -2,7 +2,7 @@
 
 **Milestone:** M5 Distribution · **Effort:** M · **Depends on:** 06 (v0.x), 07–09 (v1.0) · **Serves:** TP Phase 6.2 packaging, Antigravity Marketplace + OpenCode plugin distribution
 
-**Status:** ◐ Release engineering implemented (2026-12-11) — v0.1.0 tagged; v1.0.0, npm publish and Marketplace submission await the pilot, owner accounts and `agy`.
+**Status:** ◐ Release engineering implemented (2026-12-11) — v0.1.0 tagged and CI green on all three OSes; v1.0.0, npm publish and Marketplace submission await the pilot, owner accounts and `agy`.
 
 ---
 
@@ -71,7 +71,7 @@ Pre-publish checklist (from the official docs):
 
 ## Exit criteria
 
-- [ ] CI green on all three OSes (including the OpenCode package checks). *(Workflow pushed; check the Actions run.)*
+- [x] CI green on all three OSes (including the OpenCode package checks). *(Run `48620566478`: checks on windows-latest, ubuntu-latest, macos-latest; OpenCode plugin typecheck+load; engine dry run; Antigravity validation job skipped without `agy`.)*
 - [ ] `v1.0.0` tagged and installable from the repo. **Pending pilot metrics.**
 - [ ] Marketplace submission sent (or plugin published) with all required fields. **Owner action + `agy`.**
 - [ ] OpenCode package published to npm and installable via `opencode plugin add`. **Owner action.**
