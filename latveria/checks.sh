@@ -16,7 +16,7 @@ fi
 "$PY" -m json.tool latveria/config.json > /dev/null
 
 # Engine scripts must compile.
-"$PY" -m compileall -q latveria/bin
+"$PY" -m compileall -q latveria/bin latveria/core latveria/adapters
 
 # Engine tests (created in Phase 05).
 if [ -d latveria/tests ]; then

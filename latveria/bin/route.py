@@ -20,7 +20,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from _lib import ENGINE, die, load_config, state_root  # noqa: E402
+from _lib import ENGINE, Refused, die, load_config, state_root  # noqa: E402
+from latveria.core.policy import route_reviewers  # noqa: E402
 
 CONFIG = load_config()
 STATE = state_root(CONFIG)
@@ -55,22 +56,10 @@ def main(argv) -> None:
     if not intake:
         die("route", f"{job_id} has no intake.md")
 
-    risk = CONFIG["routing"].get(intake["risk"])
-    if risk is None:
-        die(
-            "route",
-            f"risk {intake['risk']!r} isn't in config.json routing ({', '.join(CONFIG['routing'])})",
-        )
-    inspectors = dict(risk)
-    for surface in intake["surfaces"]:
-        extra = CONFIG["surface_reviewers"].get(surface)
-        if extra is None:
-            die(
-                "route",
-                f"surface {surface!r} isn't in config.json surface_reviewers "
-                f"({', '.join(CONFIG['surface_reviewers'])})",
-            )
-        inspectors.update(extra)
+    try:
+        inspectors = route_reviewers(CONFIG, intake["risk"], intake["surfaces"])
+    except Refused as e:
+        die("route", str(e))
 
     agents = {"reviewers": inspectors}
     res = subprocess.run(

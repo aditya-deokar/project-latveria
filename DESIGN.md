@@ -1,14 +1,14 @@
 # Project Latveria — Design
 
-Status: M1 scaffold (Phase 03). This document describes the intended
-architecture; implementation details land in Phases 04–09.
+Status: engine and both surface plugins implemented (Phases 04–09). Antigravity
+installation checks are pending the `agy` CLI; see `plan/`.
 
 ## 1. Product shape: one engine, two surfaces
 
 Latveria is an autonomous software engineering framework delivered as plugins:
 
 - **Google Antigravity plugin** (`plugin.json` + `skills/`, `agents/`, `rules/`) — first surface.
-- **OpenCode V2 plugin** (TypeScript server part under `.opencode/`) — second surface (Phase 07).
+- **OpenCode V2 plugin** (TypeScript server part under `.opencode/plugins/latveria/`) — second surface.
 
 Both surfaces wrap the **same deterministic engine** (`latveria/bin/*.py`) and
 the **same canonical agent prompts**. Surfaces are thin adapters: they register
@@ -28,7 +28,8 @@ Environment adapters      Antigravity, OpenCode, (future CLI/editors),
 ```
 
 The core defines stable contracts; environment-specific behavior lives behind
-adapters (formalized in Phase 09).
+adapters (contracts: `latveria/core/contracts.py`, see §4.1; decision:
+ADR-0007).
 
 ## 3. Repository layout
 
@@ -41,10 +42,17 @@ latveria/  (repo root = plugin root)
 ├── skills/latveria/SKILL.md  orchestrator skill (/latveria)
 ├── agents/                   latveria-intake, -spec, -builder,
 │                             -review-{code,security,ux,ui}, -approver
+├── hooks.json                PreToolUse guard (defense-in-depth)
 ├── latveria/                 runtime engine + dashboard
-│   ├── config.json  checks.sh  dashboard.html
-│   └── bin/job.py  gate.py  route.py
-├── .opencode/                OpenCode surface (Phase 07)
+│   ├── config.json  checks.sh  checks.ps1  dashboard.html
+│   ├── bin/                  job.py  gate.py  route.py  hook.py  _lib.py
+│   ├── core/                 contracts  state  policy  artifacts
+│   │                         context  engine  recovery  errors
+│   ├── adapters/             antigravity  opencode  cli (+ base)
+│   └── tests/                engine, core, adapters, hook, parity
+├── .opencode/                OpenCode surface
+│   ├── opencode.jsonc
+│   └── plugins/latveria/      index.ts  agents.ts  bridge.ts
 └── plan/                     implementation plan (not a plugin component)
 ```
 
@@ -68,6 +76,24 @@ latveria/  (repo root = plugin root)
 - **`checks.sh`** (or a configured `checks_command`) — the repository's own
   tests/lint/typecheck/build.
 
+### 4.1 Core contracts (`latveria/core/`)
+
+The core is environment-agnostic; only adapters know surface tool names.
+
+| Module | Responsibility |
+| :--- | :--- |
+| `contracts.py` | Protocols: `Surface`, `StateStore`, `ArtifactStore`, `ExecutionEnvironment`, `AgentRuntime`, `PolicyEngine`, `ContextProvider` (+ `AgentInvocation`, `ToolSpec`, `JobFacts`) |
+| `state.py` | Stages, transition table, `legal_transition`, `validate_job` |
+| `policy.py` | `route_reviewers`, `protected_changes`, `checks_argv`, model tiers |
+| `artifacts.py` | Verdict/header/section readers and `FileArtifactStore` (append-only `events.jsonl`) |
+| `context.py` | `FileContextProvider` — bounded instructions + latest evidence |
+| `engine.py` | `LatveriaEngine.sync` — projects artifacts onto the job record |
+| `recovery.py` | Event-log replay and reconcile (`none` / `advance` / `escalate`) |
+
+Adapters (`latveria/adapters/`): `antigravity`, `opencode`, `cli` (registry +
+explicit `--surface`/`LATVERIA_SURFACE` detection; never inferred from tool
+names). Contract tests run for all three.
+
 ## 5. State model
 
 Each job folder contains `job.json`, the quoted `issue.md`, and one artifact
@@ -84,7 +110,9 @@ Invariants:
 2. Derived fields are re-synced from artifact files, never trusted blindly.
 3. Terminal stages clean up the worktree and branch.
 4. An interrupted job resumes from its stage with the files as the source of
-   truth (vision §5.8).
+   truth (vision §5.8): every transition is journaled to `events.jsonl` *before*
+   `job.json` is saved (write-ahead), and `job.py recover` replays the log to
+   resume or escalate.
 
 ## 6. Agent pipeline
 
@@ -143,6 +171,8 @@ Phase 08 (pilot).
 ## 11. Open decisions
 
 See `plan/00-master-roadmap.md` §5 and `plan/decisions/`:
-license (ADR-0001, decided: MIT), state location (ADR-0002, Phase 05),
-runtime directory location (ADR-0003, pending validation),
-hooks policy (ADR-0004, deferred to Phase 09).
+license (ADR-0001, decided: MIT), state location (ADR-0002, decided),
+runtime directory location (ADR-0003, provisional pending `agy` validation),
+hooks policy (ADR-0004, guard shipped in Phase 09), cross-platform checks
+(ADR-0005, decided), OpenCode integration (ADR-0006, decided), core contracts
+(ADR-0007, decided).

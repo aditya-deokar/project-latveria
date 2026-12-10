@@ -13,9 +13,12 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+# Make the `latveria` package importable (core lives in latveria/core).
+_CODE_ROOT = Path(__file__).resolve().parents[2]
+if str(_CODE_ROOT) not in sys.path:
+    sys.path.insert(0, str(_CODE_ROOT))
 
-class Refused(Exception):
-    """An operation the engine refuses to perform."""
+from latveria.core.errors import Refused  # noqa: E402,F401  (re-exported for bin scripts)
 
 
 def _repo() -> Path:

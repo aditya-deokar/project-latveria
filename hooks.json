@@ -1,0 +1,17 @@
+{
+  "latveria-guards": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python ./latveria/bin/hook.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

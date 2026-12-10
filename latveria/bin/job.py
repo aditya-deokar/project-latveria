@@ -19,6 +19,8 @@ Usage:
   job.py resume <job>              print the next action for the job's stage
   job.py summary [<job>...]         table of jobs: issue, stage, PR, cost, time
   job.py status [<job>] [--json]    machine-readable status
+  job.py context <job>             bounded context digest for an agent
+  job.py doctor                    check python/git/gh/config/state-root/checks
   job.py recover [--apply]          reconcile state with git/worktree/GitHub (vision §5.8)
   job.py cleanup                   remove worktrees/branches of finished jobs
 
@@ -53,29 +55,42 @@ from _lib import (  # noqa: E402
     run,
     state_root,
 )
+from latveria.adapters import detect_surface  # noqa: E402
+from latveria.core.artifacts import (  # noqa: E402
+    FileArtifactStore,
+    quote as quote_text,
+    read_first_line,
+    read_header,
+    read_section,
+)
+from latveria.core.context import FileContextProvider  # noqa: E402
+from latveria.core.engine import LatveriaEngine  # noqa: E402
+from latveria.core.policy import checks_argv  # noqa: E402
+from latveria.core.recovery import reconcile  # noqa: E402
+from latveria.core.state import (  # noqa: E402
+    TERMINAL,
+    TRANSITIONS,
+    WAITING,
+    legal_transition,
+    validate_job,
+)
 
 CONFIG = load_config()
 LABELS = CONFIG["labels"]
 BASE = CONFIG["base_branch"]
 MARKER = "<!-- latveria -->"
 STATE = state_root(CONFIG)
+ARTIFACTS = FileArtifactStore(STATE)
+ENGINE_CORE = LatveriaEngine(ARTIFACTS)
+CONTEXT = FileContextProvider(ARTIFACTS, REPO)
 DRY_RUN = os.environ.get("LATVERIA_DRY_RUN") == "1"
-SURFACE = os.environ.get("LATVERIA_SURFACE", "cli")
-
-TRANSITIONS = {
-    "intake": {"needs-info", "rejected", "spec"},
-    "needs-info": {"intake", "rejected"},
-    "spec": {"build"},
-    "build": {"gate", "needs-human"},
-    "gate": {"review", "build", "needs-human"},
-    "review": {"approve", "build", "needs-human"},
-    "approve": {"merging", "needs-human"},
-    "merging": {"needs-human"},
-    "needs-human": {"build", "rejected"},
-}
-TERMINAL = {"merged", "rejected"}
-WAITING = {"needs-info", "needs-human"}
+SURFACE = detect_surface()
 CONCURRENCY = CONFIG["concurrency"]
+
+first_line = read_first_line
+header = read_header
+section = read_section
+quote = quote_text
 
 
 # ---- Dry-run layer ----------------------------------------------------------
@@ -147,28 +162,7 @@ _locks = {}
 
 
 def job_dir(job_id: str) -> Path:
-    return STATE / job_id
-
-
-def validate_job(job: dict) -> None:
-    required = {
-        "id": str,
-        "issue": int,
-        "title": str,
-        "branch": str,
-        "worktree": str,
-        "stage": str,
-        "round": int,
-        "round_limit": int,
-        "reviews": dict,
-        "started": str,
-    }
-    for key, kind in required.items():
-        require(key in job and isinstance(job[key], kind), f"job.json: {key} missing or wrong type")
-    require(
-        job["stage"] in set(TRANSITIONS) | TERMINAL,
-        f"job.json: unknown stage {job['stage']!r}",
-    )
+    return ARTIFACTS.job_dir(job_id)
 
 
 def load(job_id: str) -> dict:
@@ -226,34 +220,8 @@ def resolve(arg: str) -> dict:
     return load(arg)
 
 
-def first_line(path: Path):
-    return path.read_text(encoding="utf-8").split("\n", 1)[0].strip() if path.exists() else None
-
-
-def header(path: Path) -> dict:
-    """KEY: value lines at the top of an agent's file, up to the first blank line."""
-    fields = {}
-    if not path.exists():
-        return fields
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            break
-        key, _, value = line.partition(":")
-        fields[key.strip().upper()] = value.strip()
-    return fields
-
-
-def section(path: Path, heading: str):
-    m = re.search(
-        rf"^## {re.escape(heading)}\n(.*?)(?=^## |\Z)",
-        path.read_text(encoding="utf-8"),
-        re.M | re.S,
-    )
-    return m.group(1).strip() if m else None
-
-
 def round_dir(job: dict, n=None) -> Path:
-    return job_dir(job["id"]) / f"round-{n or job['round']}"
+    return ARTIFACTS.round_dir(job["id"], n or job["round"])
 
 
 def reviewers(job: dict) -> list:
@@ -261,10 +229,6 @@ def reviewers(job: dict) -> list:
 
 
 # ---- Issue -> issue.md ------------------------------------------------------
-
-
-def quote(text: str) -> str:
-    return "\n".join("> " + line for line in (text.strip() or "(empty)").splitlines())
 
 
 def write_issue_md(job: dict) -> dict:
@@ -324,28 +288,7 @@ def label(kind: str, number, add=None, remove=None) -> None:
 
 
 def sync(job: dict) -> dict:
-    d = job_dir(job["id"])
-    intake = d / "intake.md"
-    if intake.exists():
-        h = header(intake)
-        job["intake"] = {
-            "decision": h.get("DECISION"),
-            "rescoped": h.get("RESCOPED") == "yes",
-            "risk": h.get("RISK"),
-            "surfaces": [s.strip() for s in h.get("SURFACES", "").split(",") if s.strip() and s.strip() != "none"],
-        }
-    if job["round"]:
-        rd = round_dir(job)
-        checks = rd / "checks.md"
-        job["gate"] = header(checks).get("GATE") if checks.exists() else None
-        if job["agents"] and job["stage"] in {"review", "approve", "merging", "merged", "needs-human"}:
-            reviews = {}
-            for r in reviewers(job):
-                line = first_line(rd / f"review-{r}.md")
-                m = re.fullmatch(r"VERDICT:\s*(PASS|CHANGES)", line or "")
-                reviews[r] = m.group(1) if m else ("pending" if line is None else "invalid")
-            job["reviews"] = reviews
-    return job
+    return ENGINE_CORE.sync(job)
 
 
 # ---- Transitions -----------------------------------------------------------
@@ -380,10 +323,7 @@ def create_worktree(job: dict) -> None:
 
 def advance(job: dict, stage: str) -> dict:
     old = job["stage"]
-    require(
-        stage in TRANSITIONS.get(old, set()) or (stage == "merged" and old not in TERMINAL),
-        f"{job['id']}: {old} → {stage} is not a legal transition",
-    )
+    require(legal_transition(old, stage), f"{job['id']}: {old} → {stage} is not a legal transition")
     d = job_dir(job["id"])
     intake_decision = header(d / "intake.md").get("DECISION")
 
@@ -547,6 +487,15 @@ def advance(job: dict, stage: str) -> dict:
     return job
 
 
+def apply_transition(job: dict, stage: str) -> dict:
+    """Advance, journal the transition (write-ahead), then persist state."""
+    old = job["stage"]
+    job = advance(job, stage)
+    ARTIFACTS.append_event(job["id"], {"kind": "transition", "from": old, "to": stage, "round": job["round"]})
+    save(job)
+    return job
+
+
 # ---- Commands --------------------------------------------------------------
 
 
@@ -611,7 +560,7 @@ def cmd_queue() -> None:
     jobs = {j["issue"]: j for j in all_jobs()}
     for j in list(jobs.values()):
         if j["stage"] not in TERMINAL and j["pr"] and pr_state(j) == "MERGED":
-            save(advance(sync(j), "merged"))
+            apply_transition(sync(j), "merged")
     if DRY_RUN or not has_remote():
         issues = []
         if not DRY_RUN:
@@ -664,23 +613,22 @@ def cmd_queue() -> None:
 def cmd_merge(arg: str) -> None:
     job = sync(resolve(arg))
     if job["stage"] == "approve":
-        job = advance(job, "merging")
-        save(job)
+        job = apply_transition(job, "merging")
     require(job["stage"] == "merging", f"{job['id']} is in {job['stage']}, not approve or merging")
     if job["pr"] and pr_state(job) == "MERGED":
-        save(advance(sync(job), "merged"))
+        apply_transition(sync(job), "merged")
         print(f"{job['id']}: merged PR #{job['pr']}")
         return
 
     def fail(why: str) -> None:
         escalate(job, why)
-        save(advance(sync(job), "needs-human"))
+        apply_transition(sync(job), "needs-human")
         print(f"{job['id']}: needs-human: {why.splitlines()[0]}")
 
     if DRY_RUN:
         job["_dry_pr_state"] = "MERGED"
         dry_log(f"simulated merge of PR #{job['pr']}")
-        save(advance(sync(job), "merged"))
+        apply_transition(sync(job), "merged")
         print(f"{job['id']}: merged PR #{job['pr']} (dry run)")
         return
 
@@ -706,7 +654,7 @@ def cmd_merge(arg: str) -> None:
         return fail(f"The merge failed:\n\n```\n{e}\n```")
     if has_remote():
         git("push", "origin", "--delete", job["branch"], check=False)
-    save(advance(sync(job), "merged"))
+    apply_transition(sync(job), "merged")
     print(f"{job['id']}: merged PR #{job['pr']}")
 
 
@@ -720,7 +668,7 @@ def cmd_feedback(arg: str, text: str) -> None:
         d / f"feedback-{k}.md",
         f"# Feedback {k}\n\nFrom @{operator()} after the job escalated.\n\n{text.strip()}\n",
     )
-    save(advance(sync(job), "build"))
+    apply_transition(sync(job), "build")
     print(f"{job['id']}: feedback-{k}.md, round {job['round']}")
 
 
@@ -732,7 +680,7 @@ def cmd_reject(arg: str, text: str) -> None:
         job_dir(job["id"]) / "rejection.md",
         f"REJECTED\n\nBy @{operator()} while the job was {job['stage']}.\n\n{text.strip()}\n",
     )
-    save(advance(sync(job), "rejected"))
+    apply_transition(sync(job), "rejected")
     print(f"{job['id']}: rejected")
 
 
@@ -807,11 +755,11 @@ def cmd_status(args, as_json: bool) -> None:
                 "surfaces": (j["intake"] or {}).get("surfaces", []),
                 "agents": j["agents"], "gate": j["gate"], "reviews": j["reviews"],
                 "cost_usd": j["cost_usd"], "started": j["started"], "ended": j["ended"],
-                "elapsed": elapsed(j), "surface": SURFACE,
+                "elapsed": elapsed(j), "surface": SURFACE.name,
             }
         )
     if as_json:
-        print(json.dumps({"surface": SURFACE, "jobs": data}, indent=2))
+        print(json.dumps({"surface": SURFACE.name, "jobs": data}, indent=2))
     else:
         for j in data:
             print(
@@ -825,25 +773,79 @@ def cmd_recover(apply: bool) -> None:
     for job in all_jobs():
         job = sync(job)
         notes = []
+        worktree_exists = Path(job["worktree"]).exists()
+        plan = reconcile(job, ARTIFACTS.events(job["id"]), worktree_exists)
+        if plan["action"] != "none":
+            notes.append(f"event log says {plan['expected']}, job.json says {plan['actual']} ({plan['reason']})")
+            if apply:
+                try:
+                    if plan["action"] == "advance":
+                        job = apply_transition(job, plan["expected"])
+                        changed += 1
+                    elif legal_transition(job["stage"], "needs-human"):
+                        escalate(job, f"Recovery: {plan['reason']}.")
+                        job = apply_transition(job, "needs-human")
+                        changed += 1
+                except Refused as e:
+                    notes.append(f"cannot resume: {e}")
         if job["stage"] not in TERMINAL and job["pr"]:
             try:
                 if pr_state(job) == "MERGED":
                     notes.append("PR is merged")
                     if apply:
-                        save(advance(job, "merged"))
+                        job = apply_transition(job, "merged")
                         changed += 1
             except Refused:
                 notes.append("cannot query PR")
-        if job["stage"] in {"build", "gate", "review", "approve", "merging"} and not Path(job["worktree"]).exists():
+        if job["stage"] in {"build", "gate", "review", "approve", "merging"} and not worktree_exists:
             notes.append("worktree missing")
-            if apply:
+            if apply and legal_transition(job["stage"], "needs-human"):
                 escalate(job, "Recovery: the job's worktree is missing. Recreate it or give feedback.")
-                save(advance(job, "needs-human"))
+                job = apply_transition(job, "needs-human")
                 changed += 1
         if notes:
             print(f"{job['id']}: " + "; ".join(notes) + ("" if apply else " (dry)"))
     if apply:
         print(f"recover: {changed} job(s) updated")
+
+
+def cmd_context(arg: str) -> None:
+    job = sync(resolve(arg))
+    print(CONTEXT.context_for(job))
+
+
+def cmd_doctor() -> None:
+    import shutil
+
+    problems = 0
+
+    def report(name: str, ok: bool, detail: str) -> None:
+        nonlocal problems
+        if not ok:
+            problems += 1
+        print(f"{'ok  ' if ok else 'FAIL'} {name}: {detail}")
+
+    report("python", sys.version_info >= (3, 10), sys.version.split()[0])
+    try:
+        report("git", True, git("--version").stdout.strip())
+    except Refused as e:
+        report("git", False, str(e))
+    gh_bin = shutil.which("gh")
+    report("gh", gh_bin is not None, gh_bin or "not installed (needed for GitHub operations)")
+    report("config.json", isinstance(CONFIG, dict), f"{len(CONFIG)} keys from {ENGINE / 'config.json'}")
+    try:
+        probe = STATE / ".write-probe"
+        probe.write_text("", encoding="utf-8")
+        probe.unlink()
+        report("state root", True, str(STATE))
+    except OSError as e:
+        report("state root", False, f"{STATE}: {e}")
+    argv = checks_argv(CONFIG, posix=(os.name != "nt"))
+    program = str(argv[0]) if argv else ""
+    resolvable = bool(program) and (Path(program).exists() or shutil.which(program) is not None)
+    report("checks command", resolvable, " ".join(str(a) for a in argv))
+    if problems:
+        raise Refused(f"doctor found {problems} problem(s)")
 
 
 def cmd_cleanup() -> None:
@@ -868,7 +870,7 @@ def main(argv) -> None:
         if a == "--dry-run":
             DRY_RUN = True
         elif a == "--surface" and i + 1 < len(argv):
-            SURFACE = argv[i + 1]
+            SURFACE = detect_surface(argv[i + 1])
             i += 1
         else:
             args.append(a)
@@ -885,8 +887,8 @@ def main(argv) -> None:
         elif cmd == "start" and len(rest) == 1 and rest[0].isdigit():
             cmd_start(rest[0])
         elif cmd == "advance" and len(rest) == 2:
-            job = advance(sync(resolve(rest[0])), rest[1])
-            save(sync(job))
+            job = sync(apply_transition(sync(resolve(rest[0])), rest[1]))
+            save(job)
             print(f"{job['id']}: {job['stage']} (round {job['round']})")
         elif cmd == "merge" and len(rest) == 1:
             cmd_merge(rest[0])
@@ -911,6 +913,10 @@ def main(argv) -> None:
             cmd_status(targets, as_json)
         elif cmd == "recover":
             cmd_recover("--apply" in rest)
+        elif cmd == "context" and len(rest) == 1:
+            cmd_context(rest[0])
+        elif cmd == "doctor" and not rest:
+            cmd_doctor()
         elif cmd == "cleanup" and not rest:
             cmd_cleanup()
         else:

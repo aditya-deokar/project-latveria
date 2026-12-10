@@ -30,6 +30,13 @@ class EngineTestCase(unittest.TestCase):
         (self.repo / "latveria" / "bin").mkdir(parents=True)
         for name in ("job.py", "gate.py", "route.py", "_lib.py"):
             shutil.copy(BIN / name, self.repo / "latveria" / "bin" / name)
+        shutil.copy(ROOT / "latveria" / "__init__.py", self.repo / "latveria" / "__init__.py")
+        for package in ("core", "adapters"):
+            shutil.copytree(
+                ROOT / "latveria" / package,
+                self.repo / "latveria" / package,
+                ignore=shutil.ignore_patterns("__pycache__"),
+            )
         config = json.loads((ROOT / "latveria" / "config.json").read_text(encoding="utf-8"))
         config["checks_argv"] = [sys.executable, "latveria/checks.py"]
         config["protected_paths"] = ["latveria/checks.py", "latveria/config.json"]
@@ -246,6 +253,23 @@ class EngineTestCase(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(self.job()["stage"], "build")
         self.assertEqual(self.job()["round"], 2)
+
+    def test_recovery_replays_write_ahead_event(self):
+        self.engine("create", "1")
+        self.write_intake()
+        self.engine("sync", "1")
+        self.assertEqual(self.route("1").returncode, 0)
+        self.assertEqual(self.engine("advance", "1", "spec").returncode, 0)
+        (self.job_dir() / "spec.md").write_text("# Spec\n", encoding="utf-8")
+        # Simulate a crash: the WAL holds the next transition, job.json doesn't.
+        with (self.job_dir() / "events.jsonl").open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"kind": "transition", "from": "spec", "to": "build"}) + "\n")
+        dry = self.engine("recover")
+        self.assertIn("event log says build", dry.stdout)
+        applied = self.engine("recover", "--apply")
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        self.assertEqual(self.job()["stage"], "build")
+        self.assertEqual(self.job()["round"], 1)
 
     def test_status_json(self):
         self.engine("create", "1")

@@ -13,10 +13,8 @@ modifies or deletes a file matching config.json `protected_paths` (fnmatch
 patterns, where `*` also matches `/`). Adding new files is fine.
 """
 
-import fnmatch
 import json
 import os
-import shlex
 import subprocess
 import sys
 import time
@@ -32,34 +30,12 @@ from _lib import (  # noqa: E402
     now,
     state_root,
 )
+from latveria.core.policy import checks_argv as resolve_checks  # noqa: E402
+from latveria.core.policy import protected_changes  # noqa: E402
 
 CONFIG = load_config()
 STATE = state_root(CONFIG)
 TAIL = 80
-
-
-def protected_changes(worktree: Path) -> list:
-    """Existing files under protected_paths that the branch modified or deleted."""
-    diff = git("diff", "--name-status", f"{base_ref(CONFIG)}...HEAD", cwd=worktree).stdout
-    hits = []
-    for line in diff.splitlines():
-        parts = line.split("\t")
-        status, paths = parts[0], parts[1:]
-        if status.startswith("A"):
-            continue
-        old = paths[0]  # for renames and copies, the original path
-        if any(fnmatch.fnmatch(old, pattern) for pattern in CONFIG["protected_paths"]):
-            hits.append(f"{status[0]} {old}")
-    return hits
-
-
-def checks_argv(override):
-    if override:
-        return shlex.split(override, posix=(os.name != "nt"))
-    if CONFIG.get("checks_argv"):
-        return [str(a) for a in CONFIG["checks_argv"]]
-    command = CONFIG.get("checks_command") or "bash latveria/checks.sh"
-    return shlex.split(command, posix=(os.name != "nt"))
 
 
 def run_checks(worktree: Path, argv: list):
@@ -98,9 +74,10 @@ def gate(job_id: str, merge: bool, checks: str, as_json: bool) -> int:
     round_path.mkdir(parents=True, exist_ok=True)
 
     commit = git("rev-parse", "HEAD", cwd=worktree).stdout.strip()
-    protected = protected_changes(worktree)
+    diff = git("diff", "--name-status", f"{base_ref(CONFIG)}...HEAD", cwd=worktree).stdout
+    protected = protected_changes(diff, CONFIG["protected_paths"])
     dirty = git("status", "--porcelain", cwd=worktree).stdout.strip()
-    argv = checks_argv(checks)
+    argv = resolve_checks(CONFIG, override=checks, posix=(os.name != "nt"))
     code, log, seconds = run_checks(worktree, argv)
 
     problems = []

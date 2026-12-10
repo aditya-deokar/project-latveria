@@ -1,0 +1,160 @@
+"""Unit tests for the environment-agnostic core."""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from latveria.core import policy, recovery, state
+from latveria.core.artifacts import FileArtifactStore, read_header, read_section
+from latveria.core.context import FileContextProvider
+from latveria.core.errors import Refused
+from latveria.core.state import legal_transition
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class StateMachineTest(unittest.TestCase):
+    def test_table_transitions(self):
+        self.assertTrue(legal_transition("intake", "spec"))
+        self.assertTrue(legal_transition("build", "gate"))
+        self.assertFalse(legal_transition("intake", "build"))
+        self.assertFalse(legal_transition("spec", "review"))
+
+    def test_merged_is_allowed_from_any_unfinished_stage(self):
+        for stage in ("intake", "spec", "build", "gate", "review", "approve", "merging", "needs-human"):
+            self.assertTrue(legal_transition(stage, "merged"), stage)
+        self.assertFalse(legal_transition("merged", "merged"))
+        self.assertFalse(legal_transition("rejected", "merged"))
+
+    def test_validate_job(self):
+        job = {
+            "id": "001-x", "issue": 1, "title": "t", "branch": "latveria/001-x",
+            "worktree": "/w", "stage": "intake", "round": 0, "round_limit": 3,
+            "reviews": {}, "started": "now",
+        }
+        state.validate_job(job)
+        with self.assertRaises(Refused):
+            state.validate_job(dict(job, stage="limbo"))
+        missing = dict(job)
+        del missing["title"]
+        with self.assertRaises(Refused):
+            state.validate_job(missing)
+
+
+class PolicyTest(unittest.TestCase):
+    CONFIG = json.loads((ROOT / "latveria" / "config.json").read_text(encoding="utf-8"))
+
+    def test_route_merges_risk_and_surfaces(self):
+        reviewers = policy.route_reviewers(self.CONFIG, "low", ["ui", "security"])
+        self.assertEqual(reviewers, {"code": "flash", "ux": "inherit", "ui": "flash", "security": "pro"})
+
+    def test_route_rejects_unknown_risk_and_surface(self):
+        with self.assertRaises(Refused):
+            policy.route_reviewers(self.CONFIG, "extreme", [])
+        with self.assertRaises(Refused):
+            policy.route_reviewers(self.CONFIG, "low", ["database"])
+
+    def test_protected_changes(self):
+        diff = (
+            "A\tlatveria/config.json\n"
+            "M\tlatveria/config.json\n"
+            "D\tlatveria/checks.sh\n"
+            "M\tsrc/app.py\n"
+            "R100\tlatveria/bin/job.py\tlatveria/bin/engine.py\n"
+        )
+        hits = policy.protected_changes(diff, ["latveria/config.json", "latveria/checks.sh", "latveria/bin/*.py"])
+        self.assertIn("M latveria/config.json", hits)
+        self.assertIn("D latveria/checks.sh", hits)
+        self.assertIn("R latveria/bin/job.py", hits)
+        self.assertNotIn("A latveria/config.json", hits)
+        self.assertEqual(len(hits), 3)
+
+    def test_checks_argv_precedence(self):
+        config = {"checks_command": "bash latveria/checks.sh", "checks_argv": ["python", "x.py"]}
+        self.assertEqual(policy.checks_argv(config), ["python", "x.py"])
+        self.assertEqual(policy.checks_argv(config, override="echo hi"), ["echo", "hi"])
+        self.assertEqual(policy.checks_argv({"checks_command": "echo hi"}), ["echo", "hi"])
+
+
+class ArtifactsTest(unittest.TestCase):
+    def test_event_log_roundtrip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = FileArtifactStore(Path(tmp))
+            store.append_event("001-x", {"kind": "transition", "from": "intake", "to": "spec"})
+            store.append_event("001-x", {"kind": "transition", "from": "spec", "to": "build"})
+            events = store.events("001-x")
+            self.assertEqual([e["to"] for e in events], ["spec", "build"])
+            self.assertTrue(all("at" in e for e in events))
+
+    def test_header_and_section(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "checks.md"
+            path.write_text("GATE: PASS\nCOMMIT: abc\n\n## Summary\n- fine\n\n## checks\n```\nok\n```\n", encoding="utf-8")
+            self.assertEqual(read_header(path), {"GATE": "PASS", "COMMIT": "abc"})
+            self.assertEqual(read_section(path, "Summary"), "- fine")
+
+
+class RecoveryTest(unittest.TestCase):
+    JOB = {"id": "001-x", "stage": "spec"}
+
+    def test_replay(self):
+        events = [
+            {"kind": "transition", "to": "spec"},
+            {"kind": "transition", "to": "build"},
+            {"kind": "note"},
+        ]
+        self.assertEqual(recovery.expected_stage(events), "build")
+
+    def test_reconcile_none(self):
+        plan = recovery.reconcile(self.JOB, [{"kind": "transition", "to": "spec"}], True)
+        self.assertEqual(plan["action"], "none")
+
+    def test_reconcile_advance(self):
+        plan = recovery.reconcile(
+            self.JOB,
+            [{"kind": "transition", "to": "spec"}, {"kind": "transition", "to": "build"}],
+            True,
+        )
+        self.assertEqual(plan["action"], "advance")
+        self.assertEqual(plan["expected"], "build")
+
+    def test_reconcile_escalates_on_missing_worktree(self):
+        plan = recovery.reconcile(
+            {"id": "001-x", "stage": "build"},
+            [{"kind": "transition", "to": "build"}, {"kind": "transition", "to": "gate"}],
+            False,
+        )
+        self.assertEqual(plan["action"], "escalate")
+
+    def test_reconcile_escalates_on_disagreement(self):
+        plan = recovery.reconcile(self.JOB, [{"kind": "transition", "to": "review"}], True)
+        self.assertEqual(plan["action"], "escalate")
+
+
+class ContextTest(unittest.TestCase):
+    def test_context_is_bounded_and_ordered(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "repo"
+            (repo / "rules").mkdir(parents=True)
+            (repo / "rules" / "AGENTS.md").write_text("Rule one.", encoding="utf-8")
+            jobs = root / "jobs"
+            job_dir = jobs / "001-x"
+            (job_dir / "round-1").mkdir(parents=True)
+            (job_dir / "spec.md").write_text("The spec.", encoding="utf-8")
+            (job_dir / "build.md").write_text("STATUS: READY\n\n## Summary\n- built it\n", encoding="utf-8")
+            (job_dir / "round-1" / "checks.md").write_text("GATE: PASS\n", encoding="utf-8")
+            (job_dir / "round-1" / "review-code.md").write_text("VERDICT: PASS\n", encoding="utf-8")
+
+            provider = FileContextProvider(FileArtifactStore(jobs), repo)
+            text = provider.context_for({"id": "001-x", "round": 1}, max_chars=8000)
+            self.assertIn("Rule one.", text)
+            self.assertIn("The spec.", text)
+            self.assertIn("GATE: PASS", text)
+            self.assertIn("VERDICT: PASS", text)
+            self.assertLessEqual(len(provider.context_for({"id": "001-x", "round": 1}, max_chars=10)), 10)
+
+
+if __name__ == "__main__":
+    unittest.main()
