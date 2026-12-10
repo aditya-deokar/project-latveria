@@ -86,7 +86,7 @@ Supporting references:
 | :--- | :--- |
 | 01 Legal & IP | ✅ Complete (2026-12-10) |
 | 02 Rebranding | ✅ Complete (2026-12-10) |
-| 03 Antigravity scaffold | ☐ Not started |
+| 03 Antigravity scaffold | ◐ Implemented; `agy` validation pending (CLI not installed) |
 | 04 Skills, agents & rules | ☐ Not started |
 | 05 Runtime & dashboard | ☐ Not started |
 | 06 Verify, package, install | ☐ Not started |

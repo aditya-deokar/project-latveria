@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Project Latveria crest">
+  <title>Project Latveria</title>
+  <path d="M128 28 L220 74 V150 C220 194 178 222 128 232 C78 222 36 194 36 150 V74 Z"
+        fill="#2A7F4F" stroke="#E0A62D" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M84 104 L104 124 L128 96 L152 124 L172 104 L162 148 H94 Z" fill="#E0A62D"/>
+  <path d="M110 158 H126 V184 H152 V200 H110 Z" fill="#F6F1E3"/>
+</svg>
