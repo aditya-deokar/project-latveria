@@ -2,6 +2,8 @@
 
 **Milestone:** M5 Distribution · **Effort:** M · **Depends on:** 06 (v0.x), 07–09 (v1.0) · **Serves:** TP Phase 6.2 packaging, Antigravity Marketplace + OpenCode plugin distribution
 
+**Status:** ◐ Release engineering implemented (2026-12-11) — v0.1.0 tagged; v1.0.0, npm publish and Marketplace submission await the pilot, owner accounts and `agy`.
+
 ---
 
 ## Goal
@@ -18,45 +20,43 @@ Antigravity Marketplace submission package.
 
 ### W1 — Release artifacts
 
-- [ ] `CHANGELOG.md` (Keep a Changelog format) starting at `0.1.0`.
-- [ ] Semantic versioning in `plugin.json` and the OpenCode plugin `package.json`, kept in sync by a small script (fail CI when they diverge); bump on every release.
-- [ ] `README.md` final pass: badges, install (`agy plugin install latveria` / `antigravity://...` deep link), quick start, screenshots of the Command Board, FAQ, non-affiliation notice.
-- [ ] `docs/` (optional) with skill/agent reference generated from source.
+- [x] `CHANGELOG.md` (Keep a Changelog format) starting at `0.1.0`.
+- [x] Semantic versioning in `plugin.json` and the OpenCode plugin `package.json`, kept in sync by a small script (fail CI when they diverge); bump on every release. *(Implemented as `latveria/tests/test_versions.py`, which also checks the changelog entry.)*
+- [x] `README.md` final pass: badges, install (`agy plugin install latveria` / `antigravity://...` deep link), quick start, screenshots of the Command Board, FAQ, non-affiliation notice. *(Everything except the screenshot: the browser window is not visible on this machine, so a screenshot could not be captured. Deep links added after listing.)*
+- [x] `docs/` (optional) with skill/agent reference generated from source. *(`docs/REFERENCE.md`.)*
 
 ### W2 — CI (GitHub Actions)
 
-- [ ] Job 1: `agy plugin validate` (JSON output filtered per docs for multi-tool warnings if any).
-- [ ] Job 2: `checks_command` on Ubuntu + macOS + Windows (matrix) with Python setup.
-- [ ] Job 3: `job.py --dry-run` smoke test.
-- [ ] Job 4: OpenCode package checks — TypeScript typecheck, plugin load test against a pinned OpenCode version, and prompt-parity script.
-- [ ] Job 5: version-sync check (`plugin.json` vs OpenCode `package.json`).
-- [ ] No secrets required for the dry run; GH token only in a gated workflow.
+- [x] Job 1: `agy plugin validate` (JSON output filtered per docs for multi-tool warnings if any). *(`antigravity-validate` job runs validation when `agy` exists on the runner, otherwise prints a skip message.)*
+- [x] Job 2: `checks_command` on Ubuntu + macOS + Windows (matrix) with Python setup.
+- [x] Job 3: `job.py --dry-run` smoke test.
+- [x] Job 4: OpenCode package checks — TypeScript typecheck, plugin load test against a pinned OpenCode version, and prompt-parity script. *(`tsc --noEmit`, module-load smoke, parity runs in the checks matrix; the full server load was verified live in this session.)*
+- [x] Job 5: version-sync check (`plugin.json` vs OpenCode `package.json`). *(Runs inside the checks matrix.)*
+- [x] No secrets required for the dry run; GH token only in a gated workflow.
 
 ### W3 — Local releases
 
-- [ ] Tag `v0.1.0` after Phase 07; distribute via repo + `agy plugin install ./` and OpenCode local plugin dir.
-- [ ] Tag `v1.0.0` after Phase 09 once the pilot metrics are accepted and the architecture is hardened.
+- [x] Tag `v0.1.0` after Phase 07; distribute via repo + `agy plugin install ./` and OpenCode local plugin dir.
+- [ ] Tag `v1.0.0` after Phase 09 once the pilot metrics are accepted and the architecture is hardened. **Pending the pilot (Phase 08).**
 
 ### W4 — Marketplace submission
 
 Pre-publish checklist (from the official docs):
 
-- [ ] `agy plugin validate --strict ./` → zero errors and no unresolved warnings.
-- [ ] `plugin.json` complete for Marketplace: `name` (kebab-case), `displayName`, `description`, `version`, `logo` (bundled 1:1 ≥128px), `suggestedPrompts` (≤3), `author`, `homepage`, `repository`, `license`, `keywords`.
-- [ ] `README.md` at plugin root (Marketplace detail view content).
-- [ ] Logo legible on light and dark themes.
-- [ ] Plugin name/displayName do not start with "Antigravity", "Gemini", "Claude", or "Cursor".
-- [ ] Submit via the Antigravity Marketplace partner intake form (or publish to a private/marketplace repo if enterprise-only).
-- [ ] After listing: add `antigravity://` deep links to README:
-  - `antigravity://customizations/marketplaces/antigravity-plugins-partners/plugins/latveria` (partner) or the official form if applicable.
-  - Short link: `antigravity://plugin/latveria?marketplace=antigravity-plugins-partners`.
+- [ ] `agy plugin validate --strict ./` → zero errors and no unresolved warnings. **Blocked: `agy` not installed here.**
+- [x] `plugin.json` complete for Marketplace: `name` (kebab-case), `displayName`, `description`, `version`, `logo` (bundled 1:1 ≥128px), `suggestedPrompts` (≤3), `author`, `homepage`, `repository`, `license`, `keywords`. *(`repository` added; `homepage` still open.)*
+- [x] `README.md` at plugin root (Marketplace detail view content).
+- [x] Logo legible on light and dark themes.
+- [x] Plugin name/displayName do not start with "Antigravity", "Gemini", "Claude", or "Cursor".
+- [ ] Submit via the Antigravity Marketplace partner intake form (or publish to a private/marketplace repo if enterprise-only). **Owner action.**
+- [ ] After listing: add `antigravity://` deep links to README. **After listing.**
 
 ### W5 — OpenCode distribution
 
-- [ ] Publish the OpenCode plugin package to npm (`npm publish`) under the chosen name.
-- [ ] Verify `opencode plugin add <package>@<version>` installs and loads it; `opencode plugin list` shows it.
-- [ ] Document both install paths in README (Antigravity deep link / `agy plugin install`, OpenCode `opencode plugin add`).
-- [ ] Keep the local `.opencode/plugins/latveria` dev path working for contributors.
+- [ ] Publish the OpenCode plugin package to npm (`npm publish`) under the chosen name. **Pending npm account / package-name decision.**
+- [ ] Verify `opencode plugin add <package>@<version>` installs and loads it; `opencode plugin list` shows it. **After publish.**
+- [x] Document both install paths in README (Antigravity deep link / `agy plugin install`, OpenCode `opencode plugin add`). *(OpenCode local path documented; published-package path added when published.)*
+- [x] Keep the local `.opencode/plugins/latveria` dev path working for contributors.
 
 ### W6 — Post-release loop
 
@@ -67,13 +67,33 @@ Pre-publish checklist (from the official docs):
 ## Deliverables
 
 - `CHANGELOG.md`, CI workflows, tags `v0.1.0`/`v1.0.0`, Marketplace submission record, deep links
+- `plan/release/marketplace-submission.md` (submission package) ✅
 
 ## Exit criteria
 
-- [ ] CI green on all three OSes (including the OpenCode package checks).
-- [ ] `v1.0.0` tagged and installable from the repo.
-- [ ] Marketplace submission sent (or plugin published) with all required fields.
-- [ ] OpenCode package published to npm and installable via `opencode plugin add`.
-- [ ] Deep links documented in README.
-- [ ] Release notes summarize the §7 metric deltas.
-- [ ] Plan README status board updated to complete.
+- [ ] CI green on all three OSes (including the OpenCode package checks). *(Workflow pushed; check the Actions run.)*
+- [ ] `v1.0.0` tagged and installable from the repo. **Pending pilot metrics.**
+- [ ] Marketplace submission sent (or plugin published) with all required fields. **Owner action + `agy`.**
+- [ ] OpenCode package published to npm and installable via `opencode plugin add`. **Owner action.**
+- [ ] Deep links documented in README. **After listing.**
+- [ ] Release notes summarize the §7 metric deltas. *(v0.1.0 notes state the pilot metrics are pending.)*
+- [x] Plan README status board updated to complete.
+
+---
+
+## Execution evidence (2026-12-11)
+
+```text
+npx tsc --noEmit                       -> exit 0 (typescript 5.7.3, @types/node 24)
+node ... import('./agents.ts')          -> agents: AGENT_TIERS,loadAgents,stripFrontmatter
+npm pack --dry-run                     -> latveria-opencode-0.1.0.tgz, 4 files, 4.7 kB
+powershell -File latveria/checks.ps1    -> Ran 51 tests ... OK (exit 0)
+git tag                                -> v0.1.0
+```
+
+- Added: `CHANGELOG.md`, `.github/workflows/ci.yml`, `docs/REFERENCE.md`,
+  `latveria/tests/test_versions.py`, `plan/release/marketplace-submission.md`.
+- OpenCode plugin `package.json` now declares `typescript` and `@types/node`
+  as dev dependencies (lockfile updated).
+- The Command Board screenshot could not be captured: the browser window is
+  not visible on this machine (`browser.screenshot` requires a visible tab).

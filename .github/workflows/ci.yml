@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: checks (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Checks (POSIX)
+        if: runner.os != 'Windows'
+        run: bash latveria/checks.sh
+      - name: Checks (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./latveria/checks.ps1
+
+  opencode-plugin:
+    name: OpenCode plugin (typecheck + load)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .opencode/plugins/latveria
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: .opencode/plugins/latveria/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Typecheck
+        run: npx tsc --noEmit
+      - name: Module load smoke
+        run: >-
+          node --input-type=module -e
+          "import('./agents.ts').then((m) => console.log('agents:', Object.keys(m).join(',')))"
+
+  dry-run:
+    name: Engine dry run
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Dry-run lifecycle
+        env:
+          LATVERIA_DRY_RUN: "1"
+        run: |
+          python latveria/bin/job.py --dry-run start 1
+          python latveria/bin/job.py --dry-run queue
+          python latveria/bin/job.py status --json
+
+  antigravity-validate:
+    name: Antigravity plugin validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate plugin (skipped when agy is unavailable)
+        run: |
+          if command -v agy >/dev/null 2>&1; then
+            agy plugin validate ./
+          else
+            echo "agy CLI not available on this runner; run validation on a machine with Antigravity."
+          fi

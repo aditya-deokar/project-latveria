@@ -2,6 +2,11 @@
 
 **A world where software builds itself.**
 
+[![License: MIT](https://img.shields.io/badge/license-MIT-2A7F4F)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-E0A62D?logo=python&logoColor=white)](https://www.python.org)
+[![Surfaces: Antigravity | OpenCode](https://img.shields.io/badge/surfaces-Antigravity%20%7C%20OpenCode-1d261e)](#requirements)
+[![Version](https://img.shields.io/badge/version-0.1.0-E0A62D)](CHANGELOG.md)
+
 Project Latveria is an autonomous software engineering framework: specialized
 agents take a GitHub issue through intake, specification, implementation,
 quality gates, independent review and approval, while humans keep authority
@@ -19,27 +24,38 @@ Label an issue `latveria`. The orchestrator (`/latveria`) drives the job:
 intake → route → spec → build → gate → review → approve → merge | escalate
 ```
 
+| Stage | Doombot | Output |
+| :--- | :--- | :--- |
+| Intake | `latveria-intake` | ACCEPT / NEEDS-INFO / REJECT + risk & surfaces |
+| Route | engine | inspector set and model tiers |
+| Spec | `latveria-spec` | testable acceptance criteria |
+| Build | `latveria-builder` | commits, draft PR |
+| Gate | engine | deterministic checks + protected paths |
+| Review | `latveria-review-*` | one verdict per lens (code, security, UX, UI) |
+| Approve | `latveria-approver` | APPROVE (merge) or ESCALATE (human) |
+
 - A failed gate blocks review; reviewers are independent of the builder.
-- Risky or ambiguous work escalates to a human with a concrete decision to make.
-- Job state lives in files and survives interrupted sessions.
+- Risky or ambiguous work escalates with a concrete decision for the human.
+- Job state lives in files and survives interrupted sessions (write-ahead
+  event log + recovery replay).
 
 ## Status
 
-Early development (M1). The repository currently contains the plugin scaffold,
-rules, design and implementation plan; the engine and agents are implemented in
-Phases 04–06 of [`plan/`](plan/README.md).
+Early development (`0.1.0`). The engine, both surface plugins and the test
+suite are in place; Antigravity installation validation and the pilot metrics
+are pending. See [`plan/`](plan/README.md).
 
 ## Requirements
 
-- Google Antigravity (first surface; OpenCode V2 support planned in Phase 07)
+- Google Antigravity or OpenCode V2 as the host surface
 - Python 3.10+
 - `git` and the GitHub CLI (`gh`), authenticated
-- `bash` (Git Bash on Windows) for the checks script, or a configured
-  `checks_command`
+- `bash` (Git Bash on Windows) for `checks.sh`, or a configured
+  `checks_command` / `checks_argv`
 
-## Install (local development)
+## Install
 
-Antigravity:
+**Antigravity** (local development):
 
 ```bash
 agy plugin validate ./
@@ -50,31 +66,50 @@ agy plugin list
 Or copy this folder into `.agents/plugins/latveria/` (workspace) or
 `~/.gemini/config/plugins/latveria/` (global).
 
-OpenCode (V2):
+**OpenCode V2**: the plugin at `.opencode/plugins/latveria/` auto-loads when this
+repository is the workspace. It registers `/latveria`, the eight Doombots and
+the `latveria_*` engine tools. Optional model-tier mapping:
+`.opencode/latveria-models.json` (`{"pro": "provider/model"}`; absent tiers
+inherit the session model).
 
-The plugin lives at `.opencode/plugins/latveria/` and auto-loads when this
-repository is the workspace. It registers the `/latveria` command, the eight
-Doombot subagents, and the `latveria_*` engine tools (job, gate, route,
-status). Optional model-tier mapping goes in `.opencode/latveria-models.json`
-(`{"pro": "provider/model", "flash": "provider/fast-model"}`; an absent tier
-inherits the session model).
-
-For contributors, install the plugin's TypeScript types with
-`npm install` inside `.opencode/plugins/latveria/` before running `tsc`.
-
-## Quick start (when M1 lands)
+## Quick start
 
 1. Create the labels `latveria`, `latveria:needs-info`, `latveria:needs-human`.
 2. Open an issue and label it `latveria`.
 3. Run `/latveria run` (drain the queue) or `/latveria run <n>` (one issue).
 4. Merge the PR to approve, or give feedback / reject from the same command.
 
+## Development
+
+```bash
+# engine + plugin tests
+python -m unittest discover -s latveria/tests -p "test_*.py"
+
+# this repo's checks (POSIX / Windows)
+bash latveria/checks.sh
+powershell -File latveria/checks.ps1
+
+# OpenCode plugin typecheck
+cd .opencode/plugins/latveria && npm install && npx tsc --noEmit
+```
+
+## FAQ
+
+**Does it merge without a human?** Only when the approver agent approves and
+policy allows it. Anything touching money, auth, deploy config, migrations,
+production data or product decisions escalates.
+
+**Where does state live?** Per repository in `.latveria/jobs/` (gitignored),
+with a `PLUGIN_DATA` fallback for read-only plugin installs (ADR-0002).
+
+**Can I add another surface?** Yes: implement the contracts in
+`latveria/core/contracts.py` and add an adapter under `latveria/adapters/`.
+
 ## Documentation
 
-- [Vision](PROJECT_LATVERIA_VISION.md) — philosophy, lifecycle, principles.
-- [Design](DESIGN.md) — architecture, engine, state model, security.
-- [Implementation plan](plan/README.md) — phase-wise roadmap.
-- [Transformation plan](TRANSFORMATION_PLAN.md) — migration blueprint.
+- [Vision](PROJECT_LATVERIA_VISION.md) · [Design](DESIGN.md) · [Reference](docs/REFERENCE.md)
+- [Implementation plan](plan/README.md) · [Changelog](CHANGELOG.md)
+- [Transformation plan](TRANSFORMATION_PLAN.md)
 
 ## Security & privacy
 

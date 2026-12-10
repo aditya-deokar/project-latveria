@@ -93,4 +93,4 @@ Supporting references:
 | 07 OpenCode target | ◐ Implemented; plugin loads live; `/latveria` invocation & Antigravity-side checks pending |
 | 08 Pilot & metrics | ◐ Harness ready; pilot run awaiting real issues & both surfaces |
 | 09 Adapter architecture | ◐ Implemented; `agy` validation pending |
-| 10 Release & distribution | ☐ Not started |
+| 10 Release & distribution | ◐ v0.1.0 release engineering done; v1.0/Marketplace/npm pending |

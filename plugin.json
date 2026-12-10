@@ -13,6 +13,7 @@
   "author": {
     "name": "Project Latveria"
   },
+  "repository": "https://github.com/aditya-deokar/project-latveria",
   "license": "MIT",
   "keywords": [
     "autonomous-agents",
