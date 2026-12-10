@@ -1,19 +1,124 @@
 # Latveria runtime engine
 
-The deterministic core of Project Latveria. Everything in this directory is
-invoked by the `/latveria` orchestrator or by the agent pipeline; no agent
-writes state here directly.
+The deterministic core of Project Latveria. Everything here is invoked by the
+`/latveria` orchestrator or by the agent pipeline; no agent writes state
+directly.
 
 ```text
 latveria/
 ├── config.json     runtime configuration (labels, routing, concurrency, ...)
-├── checks.sh       this repository's checks; the gate runs it
+├── checks.sh       this repository's checks (POSIX)
+├── checks.ps1      this repository's checks (Windows / PowerShell)
 ├── dashboard.html  Command Board (reads job state over HTTP)
-└── bin/
-    ├── job.py      state machine; the only writer of job.json
-    ├── gate.py     deterministic quality gate
-    └── route.py    risk & surface router
+├── bin/
+│   ├── _lib.py     shared helpers (config, paths, locks, git)
+│   ├── job.py      state machine; the only writer of job.json
+│   ├── gate.py     deterministic quality gate
+│   └── route.py    risk & surface router
+└── tests/
+    └── test_engine.py
 ```
 
-Design contract: see `DESIGN.md` §4–§5. Implementation: Phase 05 of
-`plan/phase-05-runtime-dashboard.md`.
+Design contract: `DESIGN.md` §4–§5. Plan: `plan/phase-05-runtime-dashboard.md`.
+
+## State location (ADR-0002)
+
+`state_root()` resolves, in order:
+
+1. `LATVERIA_STATE_ROOT` env var, then `state_root` in `config.json`;
+2. default `<repo>/.latveria/jobs/`;
+3. fallback `PLUGIN_DATA/jobs/` when the repo location is not writable
+   (read-only plugin installs).
+
+Worktrees live at `<repo>/.worktrees/<job-id>`; branches are
+`latveria/<job-id>`. Both are gitignored.
+
+## Commands
+
+```text
+job.py queue                        what `/latveria run` should do with each labeled issue
+job.py create <issue>               new job; prints the job id
+job.py start <issue>                create if needed, then report the stage
+job.py advance <job> <stage>        move a job, or refuse with the reason
+job.py merge <job>                 APPROVE -> sync base, gate, merge the PR
+job.py feedback <job>               needs-human -> build (stdin becomes feedback-<k>.md)
+job.py reject <job>                 waiting -> rejected (stdin becomes rejection.md)
+job.py agents <job> <json>          record the routed inspector set (called by route.py)
+job.py sync <job>                   re-derive gate/reviews from the job files
+job.py summary [<job>...]            table: issue, stage, PR, cost, time
+job.py status [<job>] [--json]       machine-readable status
+job.py recover [--apply]             reconcile with git/worktree/GitHub
+job.py cleanup                      remove worktrees/branches of finished jobs
+```
+
+`<job>` is a job id (`004-dark-mode`) or an issue number (`12`).
+Global flags: `--dry-run` (no GitHub writes or merges), `--surface <name>`.
+
+`gate.py <job> [--merge] [--json] [--checks "<cmd>"]` writes
+`round-N/checks.md`, `checks.log` and `checks.json` (or `merge-checks.*`), and
+exits 0 on PASS, 1 on FAIL, 2 on usage errors.
+
+`route.py <job> [--json]` merges `routing[risk]` with every `surface_reviewers`
+entry for the job's surfaces and records the result through `job.py agents`.
+Unknown risk or surface values are hard errors.
+
+## Routing heuristics
+
+- `low` risk → one code inspector on `flash`.
+- `medium` → code inspector on `inherit`.
+- `high` → code inspector on `pro`.
+- `ui` surface adds `ux: inherit` and `ui: flash`.
+- `security` surface adds `security: pro`.
+
+Tiers are surface-neutral (`pro`, `flash`, `inherit`, `flash_lite`); each
+surface adapter maps them to concrete models.
+
+## The gate
+
+- Runs the configured checks **from the main checkout** with the job worktree
+  as working directory, so a branch cannot change the checks that judge it.
+- Fails when the branch modified or deleted a file matching `protected_paths`
+  (glob where `*` also matches `/`); new files are fine.
+- Fails when the worktree is dirty.
+- Records `GATE: PASS|FAIL` and `COMMIT: <sha>` on the first lines so the
+  orchestrator can read a verdict with one `read_file`.
+
+## Cross-platform checks (ADR-0005)
+
+`checks_argv` (JSON array) wins over `checks_command` (string). The default is
+`bash latveria/checks.sh`. On Windows without Git Bash, set for example:
+
+```json
+"checks_argv": ["powershell", "-NoProfile", "-File", "latveria/checks.ps1"]
+```
+
+Note: on some Windows machines `bash` resolves to the WSL launcher, which
+fails when no WSL distro is installed. `checks.ps1` is the native path.
+
+Child Python processes use `sys.executable`; file locks use `msvcrt` on Windows
+and `fcntl` elsewhere.
+
+## Command Board
+
+`dashboard.html` polls the state directory over HTTP every 2s. Serve it next to
+`jobs/`, or point it anywhere:
+
+```bash
+# from the state root's parent (contains jobs/ and dashboard.html)
+python -m http.server 8765
+# open http://127.0.0.1:8765/dashboard.html
+# or, serving the repo root:
+# http://127.0.0.1:8765/latveria/dashboard.html?jobs=/.latveria/jobs/
+```
+
+It renders only `job.json` fields plus the job markdown files (gate and review
+verdicts are read from their first lines).
+
+## Tests
+
+```bash
+python -m unittest discover -s latveria/tests -p "test_*.py"
+```
+
+Every test builds a throwaway git repository and runs the real scripts against
+it via `LATVERIA_REPO`, so the developer's repo is never touched.

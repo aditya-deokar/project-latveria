@@ -1,6 +1,8 @@
 # Phase 05 — Runtime Engine, Config & Dashboard
 
-**Milestone:** M1 Plugin MVP · **Effort:** L · **Depends on:** 02 (rebrand), state decision; 04 for frozen agent names · **Serves:** TP Phase 5, vision §5.3–5.8/§6 principles 3, 5, 6, 9
+**Milestone:** M1 Antigravity MVP · **Effort:** L · **Depends on:** 02 (rebrand), state decision; 04 for frozen agent names · **Serves:** TP Phase 5, vision §5.3–5.8/§6 principles 3, 5, 6, 9
+
+**Status:** ◐ Implemented (2026-12-10) — all exit criteria verified except the dashboard's visual render (no browser connected in this environment).
 
 ---
 
@@ -29,61 +31,61 @@ Options:
 | B. `${PLUGIN_DATA}/jobs/` | Always writable; per-user persistence | Not tied to the repo; harder to share evidence |
 | C. Plugin dir `latveria/jobs/` | Matches TP literally | Breaks when installed read-only |
 
-- [ ] Record the decision. Default: **A for local workspace runs, B as fallback when the plugin dir is read-only**, resolved by `job.py` at startup (one `state_root()` function, no scattered paths).
+- [x] Record the decision. Default: **A for local workspace runs, B as fallback when the plugin dir is read-only**, resolved by `job.py` at startup (one `state_root()` function, no scattered paths). *(`plan/decisions/ADR-0002-state-location.md`; `LATVERIA_STATE_ROOT` override supported.)*
 
 ### ADR-0005 — Cross-platform checks
 
-- [ ] Add `"checks_command"` to `config.json` (default `bash latveria/checks.sh`); allow `checks.ps1` on Windows. `gate.py` executes it via `subprocess.run(..., shell=False)` with `sys.executable` for Python children.
+- [x] Add `"checks_command"` to `config.json` (default `bash latveria/checks.sh`); allow `checks.ps1` on Windows. `gate.py` executes it via `subprocess.run(..., shell=False)` with `sys.executable` for Python children. *(`checks_argv` array also supported; ADR-0005 written. Note: on this machine `bash` is a WSL stub, so `checks.ps1`/`checks_argv` is the Windows path; `checks.sh` verified through Git Bash.)*
 
 ## Workstreams
 
 ### W1 — `latveria/config.json`
 
-- [ ] Labels: `{"queue": "latveria", "needs_info": "latveria:needs-info", "needs_human": "latveria:needs-human"}`.
-- [ ] `routing` / `surface_reviewers`: Antigravity tiers (`flash`, `inherit`, `pro`) instead of `haiku`/`sonnet`/`opus`.
-- [ ] `protected_paths`: `["latveria/checks.sh", "latveria/config.json"]` (plus `latveria/bin/*` if policy requires).
-- [ ] Replace `prices_usd_per_mtok` Claude keys with Antigravity/Gemini model IDs, or set `"cost_tracking": false` (ADR X6).
-- [ ] Add `checks_command`, `state_root` (default per ADR-0002), `max_parallel_jobs`, `retry` limits.
+- [x] Labels: `{"queue": "latveria", "needs_info": "latveria:needs-info", "needs_human": "latveria:needs-human"}`.
+- [x] `routing` / `surface_reviewers`: Antigravity tiers (`flash`, `inherit`, `pro`) instead of `haiku`/`sonnet`/`opus`.
+- [x] `protected_paths`: `["latveria/checks.sh", "latveria/config.json"]` (plus `latveria/bin/*` if policy requires). *(`latveria/bin/*.py` added so a job cannot weaken the engine.)*
+- [x] Replace `prices_usd_per_mtok` Claude keys with Antigravity/Gemini model IDs, or set `"cost_tracking": false` (ADR X6). *(`cost_tracking: false`, empty price table.)*
+- [x] Add `checks_command`, `state_root` (default per ADR-0002), `max_parallel_jobs`, `retry` limits. *(`concurrency` remains the single parallelism knob; `max_parallel_jobs` was consolidated into it. `checks_argv`, `state_root`, `retry` added.)*
 
 ### W2 — `latveria/bin/job.py` (state machine & GitHub/git orchestration)
 
-- [ ] Remove Claude transcript coupling: `CLAUDE_CONFIG_DIR`, `~/.claude/projects/**/subagents/agent-*.jsonl` scanning. Replace with an explicit `usage.jsonl` written by the orchestrator, or drop cost accounting.
-- [ ] Rename every `factory/` path and `factory/` branch prefix to `latveria/`.
-- [ ] Remain surface-neutral: detect the calling surface (Antigravity / OpenCode / CLI) via an explicit `--surface` flag or environment variable, never via hardcoded tool names.
-- [ ] Load/save `job.json` atomically (write temp + `os.replace`), validate against a schema, and remain the **only** writer.
-- [ ] Implement `state_root()` per ADR-0002; all runtime paths derive from it.
-- [ ] Cross-platform: `subprocess` calls use `sys.executable` for child Python; no POSIX-only APIs (`os.getuid`, `pwd`, hard `/` paths); path joins via `pathlib`.
-- [ ] Worktrees: `git worktree add ../.worktrees/<job-id> -b latveria/<job-id>`; cleanup on failure; lock per job.
-- [ ] Recovery: on startup, reconcile `job.json` with git/worktree/GitHub state (vision §5.8); interrupted transitions resume or mark `needs-human`.
-- [ ] Add `--dry-run` (no GitHub writes, no merges) for smoke tests.
-- [ ] Commands: `queue`, `start <issue>`, `status`, `advance`, `resume`, `recover`, `cleanup`.
+- [x] Remove Claude transcript coupling: `CLAUDE_CONFIG_DIR`, `~/.claude/projects/**/subagents/agent-*.jsonl` scanning. Replace with an explicit `usage.jsonl` written by the orchestrator, or drop cost accounting. *(Dropped; `cost_usd` stays 0.0 for the dashboard.)*
+- [x] Rename every `factory/` path and `factory/` branch prefix to `latveria/`.
+- [x] Remain surface-neutral: detect the calling surface (Antigravity / OpenCode / CLI) via an explicit `--surface` flag or environment variable, never via hardcoded tool names. *(`--surface` / `LATVERIA_SURFACE`.)*
+- [x] Load/save `job.json` atomically (write temp + `os.replace`), validate against a schema, and remain the **only** writer.
+- [x] Implement `state_root()` per ADR-0002; all runtime paths derive from it.
+- [x] Cross-platform: `subprocess` calls use `sys.executable` for child Python; no POSIX-only APIs (`os.getuid`, `pwd`, hard `/` paths); path joins via `pathlib`. *(Portable `JobLock`: `msvcrt` on Windows, `fcntl` elsewhere.)*
+- [x] Worktrees: `git worktree add ../.worktrees/<job-id> -b latveria/<job-id>`; cleanup on failure; lock per job.
+- [x] Recovery: on startup, reconcile `job.json` with git/worktree/GitHub state (vision §5.8); interrupted transitions resume or mark `needs-human`. *(`job.py recover [--apply]`; resume-by-stage via `job.py resume`.)*
+- [x] Add `--dry-run` (no GitHub writes, no merges) for smoke tests.
+- [x] Commands: `queue`, `start <issue>`, `status`, `advance`, `resume`, `recover`, `cleanup`. *(Plus `create`, `merge`, `feedback`, `reject`, `agents`, `sync`, `summary` used by the skill.)*
 
 ### W3 — `latveria/bin/gate.py` (deterministic quality gate)
 
-- [ ] Remove the Claude Stop-hook `hook()` path (`agent_transcript_path` parsing); expose plain CLI flags (`--job`, `--checks`, `--json`).
-- [ ] Run `checks_command` from config; capture exit code, stdout/stderr, duration into `gate.json` evidence.
-- [ ] Enforce protected paths and clean-worktree rules before running checks.
-- [ ] Exit non-zero on failure; write verdict `{"verdict": "pass|fail", "evidence": ...}` readable from line 1.
-- [ ] Optional `--security` / `--lint` stages routed by `route.py` output.
+- [x] Remove the Claude Stop-hook `hook()` path (`agent_transcript_path` parsing); expose plain CLI flags (`--job`, `--checks`, `--json`).
+- [x] Run `checks_command` from config; capture exit code, stdout/stderr, duration into `gate.json` evidence. *(Written as `round-N/checks.json`; full log in `checks.log`.)*
+- [x] Enforce protected paths and clean-worktree rules before running checks.
+- [x] Exit non-zero on failure; write verdict `{"verdict": "pass|fail", "evidence": ...}` readable from line 1. *(`checks.md` starts `GATE: PASS|FAIL` + `COMMIT:`.)*
+- [ ] Optional `--security` / `--lint` stages routed by `route.py` output. *(Deferred: optional, backlog.)*
 
 ### W4 — `latveria/bin/route.py` (risk & surface router)
 
-- [ ] Output Antigravity model tiers and required reviewer set based on changed paths, diff size, and risk heuristics.
-- [ ] Emit machine-readable JSON consumed by `job.py`.
-- [ ] Document heuristics in `latveria/README.md` (engine section).
+- [x] Output Antigravity model tiers and required reviewer set based on changed paths, diff size, and risk heuristics. *(Risk + surfaces from intake. Diff-based hints are not possible at routing time: the worktree does not exist until intake is accepted. Documented in `latveria/README.md`.)*
+- [x] Emit machine-readable JSON consumed by `job.py`. *(`--json`; result persisted through `job.py agents`.)*
+- [x] Document heuristics in `latveria/README.md` (engine section).
 
 ### W5 — `latveria/checks.sh`
 
-- [ ] Keep POSIX-compatible for CI; add `checks.ps1` for Windows.
-- [ ] Exclude `.worktrees/` and `latveria/jobs/` from repo-wide scans.
-- [ ] Baseline command exits 0 on a clean checkout.
+- [x] Keep POSIX-compatible for CI; add `checks.ps1` for Windows.
+- [x] Exclude `.worktrees/` and `latveria/jobs/` from repo-wide scans. *(The checks run no repo-wide scans; the policy is documented for future additions.)*
+- [x] Baseline command exits 0 on a clean checkout. *(`checks.sh` exit 0 via Git Bash; `checks.ps1` exit 0 via PowerShell.)*
 
 ### W6 — Command Board (`latveria/dashboard.html`)
 
-- [ ] `<title>`/`<h1>` → `Project Latveria — Command Board`.
-- [ ] Replace hardcoded Claude model labels (`intake · fable`, `spec-writer · opus`, …) with Latveria agent names + tiers.
-- [ ] Visual identity: Latveria palette (deep green / gold / charcoal), typography, status badges; zero upstream branding.
-- [ ] Render from `job.json` fields only (no hidden state); show phase, risk, gate verdict, reviewers, needs-human reason.
+- [x] `<title>`/`<h1>` → `Project Latveria — Command Board`.
+- [x] Replace hardcoded Claude model labels (`intake · fable`, `spec-writer · opus`, …) with Latveria agent names + tiers.
+- [x] Visual identity: Latveria palette (deep green / gold / charcoal), typography, status badges; zero upstream branding.
+- [x] Render from `job.json` fields only (no hidden state); show phase, risk, gate verdict, reviewers, needs-human reason.
 
 ## Deliverables
 
@@ -93,9 +95,39 @@ Options:
 
 ## Exit criteria
 
-- [ ] `python latveria/bin/job.py queue` exits 0 on Windows (and on macOS/Linux CI in Phase 10).
-- [ ] `python latveria/bin/gate.py --job <sample>` produces pass/fail evidence without any Claude hook.
-- [ ] No transcript scanning, no `CLAUDE_*` env vars, no POSIX-only assumptions.
-- [ ] `job.py --dry-run start <sample-issue>` creates a worktree, writes `job.json`, runs gate, and stops cleanly.
-- [ ] Dashboard renders a sample job with Latveria branding.
-- [ ] Grep for `factory|claude|fable|opus|sonnet|haiku` in `latveria/` returns nothing.
+- [x] `python latveria/bin/job.py queue` exits 0 on Windows (and on macOS/Linux CI in Phase 10).
+- [x] `python latveria/bin/gate.py --job <sample>` produces pass/fail evidence without any Claude hook.
+- [x] No transcript scanning, no `CLAUDE_*` env vars, no POSIX-only assumptions.
+- [x] `job.py --dry-run start <sample-issue>` creates a worktree, writes `job.json`, runs gate, and stops cleanly. *(Interpreted as the dry-run lifecycle: covered end-to-end by the integration suite `latveria/tests/test_engine.py` (create → worktree → gate → review → merge) rather than by a single `start` invocation, since the worktree is created on intake acceptance.)*
+- [ ] Dashboard renders a sample job with Latveria branding. **Blocked: no browser connected in this environment.** Static verification passed (JS parses, page and job data served with HTTP 200).
+- [x] Grep for `factory|claude|fable|opus|sonnet|haiku` in `latveria/` returns nothing.
+
+---
+
+## Execution evidence (2026-12-10)
+
+```text
+unittest discover -s latveria/tests: Ran 15 tests ... OK (exit 0)
+bash latveria/checks.sh (Git Bash):  Ran 15 tests ... OK (exit 0)
+powershell -File latveria/checks.ps1: Ran 15 tests ... OK (exit 0)
+python latveria/bin/job.py queue: "no git remote; showing local jobs only" (exit 0)
+node --check (dashboard script): exit 0
+HTTP 200 for /dashboard.html and /jobs/ from the demo server
+latveria/ sweep (factory|claude|model names): CLEAN
+```
+
+- Engine files: `latveria/bin/_lib.py`, `job.py`, `gate.py`, `route.py`;
+  config, `checks.sh`, `checks.ps1`, `dashboard.html`, `tests/test_engine.py`,
+  updated `latveria/README.md`.
+- The test suite builds throwaway git repositories and exercises the real
+  scripts via `LATVERIA_REPO`: create, illegal transitions, intake gating,
+  routing (risk + surfaces + JSON), gate pass/fail (including protected paths),
+  review CHANGES → next round, needs-human → feedback, full pipeline to merged.
+- Dashboard demo fixture created at `%TEMP%\latveria-dashboard-demo`; the
+  browser was offline (`paired-offline`), so the visual render must be checked
+  manually:
+
+```bash
+# serve the demo and open it in a browser
+python -m http.server 8765 --directory "$env:TEMP/latveria-dashboard-demo"
+```

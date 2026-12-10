@@ -1,5 +1,6 @@
 # Latveria runtime state
 /latveria/jobs/
+/.latveria/
 /.worktrees/
 
 # Python

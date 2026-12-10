@@ -1,0 +1,49 @@
+{
+  "concurrency": 3,
+  "max_rounds": 3,
+  "base_branch": "main",
+  "merge_method": "merge",
+  "labels": {
+    "queue": "latveria",
+    "needs_info": "latveria:needs-info",
+    "needs_human": "latveria:needs-human"
+  },
+  "routing": {
+    "low": {
+      "code": "flash"
+    },
+    "medium": {
+      "code": "inherit"
+    },
+    "high": {
+      "code": "pro"
+    }
+  },
+  "surface_reviewers": {
+    "ui": {
+      "ux": "inherit",
+      "ui": "flash"
+    },
+    "security": {
+      "security": "pro"
+    }
+  },
+  "protected_paths": [
+    "latveria/checks.sh",
+    "latveria/config.json",
+    "latveria/bin/*.py"
+  ],
+  "ports": {
+    "base": 5100,
+    "step": 10
+  },
+  "checks_command": "bash latveria/checks.sh",
+  "checks_argv": null,
+  "state_root": null,
+  "retry": {
+    "max_attempts": 2,
+    "backoff_seconds": 5
+  },
+  "cost_tracking": false,
+  "prices_usd_per_mtok": {}
+}
