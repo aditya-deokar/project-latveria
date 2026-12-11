@@ -7,6 +7,27 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-11
+
+### Fixed
+
+- OpenCode package now bundles the canonical prompts (`prompts/`) and loads
+  them from the plugin root when the workspace has no `agents/` folder
+  (previously target repos got the command/tools but no Doombots).
+- Antigravity hook guard: only `job.json`/`events.jsonl` are denied under the
+  state root (agent artifacts are allowed) and allows now return the required
+  `{"decision":"allow"}`.
+- Engine: `config.json` loads with or without a UTF-8 BOM; malformed
+  `job.json` refuses cleanly instead of tracebacking.
+- Doombots are dual-mode (`mainAgent: true`) so they list in `agy agents` and
+  can be driven per-stage in print mode.
+
+### Verified
+
+- Antigravity end-to-end smoke test merged PR #6 in the sandbox repo.
+- Phase 08 pilot: 5/5 jobs merged across Antigravity and OpenCode
+  (`metrics/BASELINE.md`).
+
 ## [0.1.0] - 2026-12-11
 
 ### Added
@@ -31,5 +52,6 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   CLI.
 - Pilot metrics have not been collected yet (`metrics/BASELINE.md`).
 
-[Unreleased]: https://github.com/aditya-deokar/project-latveria/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/aditya-deokar/project-latveria/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/aditya-deokar/project-latveria/releases/tag/v0.1.1
 [0.1.0]: https://github.com/aditya-deokar/project-latveria/releases/tag/v0.1.0

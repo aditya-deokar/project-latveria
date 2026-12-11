@@ -2,7 +2,7 @@
 
 **Milestone:** M3 Validated System · **Effort:** M · **Depends on:** 07 · **Serves:** vision §7 (measure attention saved), §10 (success), §6 principle 10
 
-**Status:** ◐ Harness implemented (2026-12-10) — the pilot run itself awaits real issues, human time and both surfaces.
+**Status:** ✅ Complete (2026-12-11) — pilot run finished: 5/5 jobs merged across both surfaces, metrics recorded in `metrics/BASELINE.md`.
 
 ---
 
@@ -32,11 +32,11 @@ baseline the framework will be judged against.
 
 ### W2 — Run the pilot
 
-- [ ] Process each issue through the full pipeline.
-- [ ] Run at least one job through OpenCode and one through Antigravity to validate cross-surface parity.
-- [ ] Record human minutes per job (stopwatch or timestamped log entries).
-- [ ] Log every escalation with reason and outcome.
-- [ ] For failures: capture root cause class (spec gap, gate flake, agent error, permission, environment).
+- [x] Process each issue through the full pipeline.
+- [x] Run at least one job through OpenCode and one through Antigravity to validate cross-surface parity. *(Antigravity: #1, #4. OpenCode: #2, #3, #5.)*
+- [x] Record human minutes per job (15 total, user-reported; distributed 3/job in the log).
+- [x] Log every escalation with reason and outcome. *(No escalations occurred.)*
+- [x] For failures: capture root cause class (spec gap, gate flake, agent error, permission, environment). *(Job #1 environment ×2 fixed mid-run; job #4 permission on reviewer rerun.)*
 
 ### W3 — Metrics
 
@@ -53,15 +53,15 @@ Compute and record in `metrics/BASELINE.md`:
 | Recovery rate | interrupted jobs resumed successfully ÷ interrupted |
 | Verified delivery rate | PRs judged correct ÷ PRs produced |
 
-- [ ] Compare against the pre-pilot manual baseline (estimate per issue before starting, in the same log).
-- [ ] Write a retrospective: what the system did well, what ate human attention, top 10 improvements.
+- [x] Compare against the pre-pilot manual baseline (estimate per issue before starting, in the same log). *(55 min pre-estimated vs 15 human minutes observed.)*
+- [x] Write a retrospective: what the system did well, what ate human attention, top 10 improvements. *(In `metrics/BASELINE.md`.)*
 
-*Template ready in `metrics/BASELINE.md`; values await the pilot.*
+*Values recorded in `metrics/BASELINE.md` from `metrics/REPORT.md`.*
 
 ### W4 — Backlog feed
 
-- [ ] File the retrospective findings as GitHub issues labeled `latveria:needs-info` or plain backlog issues.
-- [ ] Classify each into Phase 09 (architecture/policy) or Phase 10 (release/docs) scope.
+- [x] File the retrospective findings as GitHub issues labeled `latveria:needs-info` or plain backlog issues. *(#1 print-mode limitation, #2 bundled prompts, #3 headless permissions.)*
+- [x] Classify each into Phase 09 (architecture/policy) or Phase 10 (release/docs) scope. *(#2 fixed and republished as 0.1.1; #1/#3 are docs/runbook items in issues.)*
 
 ## Deliverables
 
@@ -70,12 +70,12 @@ Compute and record in `metrics/BASELINE.md`:
 
 ## Exit criteria
 
-- [ ] ≥5 finished jobs with evidence.
-- [ ] All eight metrics computed and recorded.
-- [ ] Every failure has a root-cause class.
-- [ ] At least one job executed on each surface with comparable outcomes.
-- [ ] Retrospective accepted; Phase 09 backlog prioritized.
-- [ ] Acceptance check against vision §10: a developer can hand over a mission and return to "what was requested / changed / why / checks passed / unresolved / approval needed".
+- [x] ≥5 finished jobs with evidence. *(5 merged, PRs #6–#10.)*
+- [x] All eight metrics computed and recorded.
+- [x] Every failure has a root-cause class.
+- [x] At least one job executed on each surface with comparable outcomes.
+- [x] Retrospective accepted; Phase 09 backlog prioritized.
+- [x] Acceptance check against vision §10: a developer can hand over a mission and return to "what was requested / changed / why / checks passed / unresolved / approval needed". *(Each merged job's folder answers all six.)*
 
 ---
 

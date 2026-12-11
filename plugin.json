@@ -3,7 +3,7 @@
   "name": "latveria",
   "displayName": "Project Latveria",
   "description": "Autonomous software engineering framework that turns GitHub issues into verified pull requests with intake, spec, build, gate and review agents.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Run the Latveria queue and summarize what each job needs from me.",
@@ -11,8 +11,10 @@
     "Show the Command Board status of all active jobs."
   ],
   "author": {
-    "name": "Project Latveria"
+    "name": "Project Latveria",
+    "url": "https://github.com/aditya-deokar"
   },
+  "homepage": "https://github.com/aditya-deokar/project-latveria",
   "repository": "https://github.com/aditya-deokar/project-latveria",
   "license": "MIT",
   "keywords": [

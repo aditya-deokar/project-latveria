@@ -2,7 +2,7 @@
 
 **Milestone:** M4 Framework · **Effort:** L · **Depends on:** 08 · **Serves:** vision §9 (core + adapters), §5.8, §6 principles 2, 7, 9, 10
 
-**Status:** ◐ Implemented (2026-12-10) — core/adapters split, recovery, hook guard and tests complete; `agy` validation still blocked.
+**Status:** ✅ Complete (2026-12-11) — core/adapters split, recovery replay, hook guard, doctor/context, and strict validation all verified.
 
 ---
 
@@ -95,7 +95,7 @@ hooks.json                   # PreToolUse guard (defense-in-depth)
 - [x] OpenCode and Antigravity adapters pass the same contract test suite.
 - [x] Recovery test: kill a job mid-transition, resume, state matches expected.
 - [x] `doctor` passes on a clean machine. *(`ok` for python/git/gh/config/state root/checks command.)*
-- [ ] `agy plugin validate --strict .` still passes. **Blocked: `agy` not installed.**
+- [x] `agy plugin validate --strict .` still passes. *(2026-12-11: zero findings, 1 skill · 8 agents · 1 rule · 1 hook.)*
 - [x] All unit/contract tests green via `checks_command`.
 - [x] Hook hardening present but gate still enforced by the orchestrator in tests.
 

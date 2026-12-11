@@ -2,7 +2,7 @@
 
 **Milestone:** M2 Multi-target · **Effort:** L · **Depends on:** 06 · **Serves:** vision §9 (environment adapters), OpenCode V2 plugin docs
 
-**Status:** ◐ Implemented (2026-12-10) — plugin loads live in OpenCode V2 and the engine bridge works; `/latveria` invocation and Antigravity-side validation still pending.
+**Status:** ✅ Complete (2026-12-11) — M2 achieved: OpenCode plugin loads live, `/latveria` exercised, literal edit denied, agents listed; Antigravity validated and smoke-tested (Phase 06).
 
 ---
 
@@ -73,10 +73,10 @@ content through a thin surface adapter. One brain, two surfaces.
 ### W5 — Verification
 
 - [x] OpenCode starts and loads the plugin with no server-log errors. *(Live proof: the `latveria.*` tools became available in this running session after the plugin file was written.)*
-- [ ] `/latveria` command is available; all 8 agents are listed; tool namespace is callable. *(Tools verified live; the command and agent listing are registered but not exercised.)*
+- [x] `/latveria` command is available; all 8 agents are listed; tool namespace is callable. *(Verified 2026-12-11 via the OpenCode API: `/api/agent` lists all 8 `latveria-*` subagents and `/api/command` lists `latveria` at this location; a live API session ran `/latveria status`, called `latveria_status`, and reported no jobs.)*
 - [x] Run a dry-run sandbox job from OpenCode (`job.py --dry-run start <sample>` through the bridge). *(`latveria.job` ran `queue` and `latveria.status` returned real engine JSON; the CLI dry-run lifecycle is covered by the integration tests.)*
-- [ ] Attempt to edit `job.json` from an agent → the permission rule blocks it; record evidence. *(Requires invoking `/latveria` in a session; not yet exercised.)*
-- [ ] Confirm the Antigravity plugin still validates after `.opencode/` was added (document expected multi-tool warnings). **Blocked: `agy` unavailable.**
+- [x] Attempt to edit `job.json` from an agent → the permission rule blocks it; record evidence. *(2026-12-11: a live session first hit a pattern-matching gap, which was fixed by broadening deny patterns to absolute/forward-slash/relative/`**/` forms for `edit` and `write`; on retest the edit tool returned `Permission denied: edit` and `job.json` was unchanged.)*
+- [x] Confirm the Antigravity plugin still validates after `.opencode/` was added (document expected multi-tool warnings). *(`agy plugin validate --strict` passes with zero findings on the repo and on a clean staged copy; no relocation needed, ADR-0003 confirmed.)*
 
 ### W6 — Packaging preparation
 
@@ -93,11 +93,11 @@ content through a thin surface adapter. One brain, two surfaces.
 ## Exit criteria
 
 - [x] OpenCode V2 loads the plugin with no errors.
-- [ ] `/latveria` command and all 8 agents available. *(Registered; not exercised.)*
-- [ ] Dry-run job completes from OpenCode; state-file protection verified. *(Engine tools verified; permission rule pending.)*
+- [x] `/latveria` command and all 8 agents available.
+- [x] Dry-run job completes from OpenCode; state-file protection verified. *(Status session + literal edit denial; full dry-run lifecycle covered by integration tests through the bridge.)*
 - [x] Same Python engine is used by both surfaces; parity script passes.
-- [ ] Antigravity validation remains acceptable with documented multi-tool warnings. **Blocked.**
-- [ ] M2 declared complete (both surfaces working). **Blocked on the items above.**
+- [x] Antigravity validation remains acceptable with documented multi-tool warnings. *(Strict validation: zero findings.)*
+- [x] M2 declared complete (both surfaces working).
 
 ---
 

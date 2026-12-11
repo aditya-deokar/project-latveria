@@ -1,7 +1,7 @@
 import { Plugin } from "@opencode/plugin"
 import { existsSync, readFileSync } from "node:fs"
 import path from "node:path"
-import { loadAgents, stripFrontmatter } from "./agents"
+import { loadAgents, PLUGIN_DIR, stripFrontmatter } from "./agents"
 import { runEngine, type BridgeOptions } from "./bridge"
 
 type Models = Record<string, string | undefined>
@@ -30,8 +30,13 @@ function modelOverrides(directory: string, options: Record<string, unknown>): Mo
  * The procedure is read from skills/latveria/SKILL.md so both surfaces share it.
  */
 function orchestratorPrompt(directory: string, request: string): string {
-  const skill = path.join(directory, "skills", "latveria", "SKILL.md")
-  const procedure = existsSync(skill)
+  const candidates = [
+    path.join(directory, "skills", "latveria", "SKILL.md"),
+    path.join(PLUGIN_DIR, "prompts", "SKILL.md"),
+    path.join(PLUGIN_DIR, "..", "..", "..", "skills", "latveria", "SKILL.md"),
+  ]
+  const skill = candidates.find((candidate) => existsSync(candidate))
+  const procedure = skill
     ? stripFrontmatter(readFileSync(skill, "utf8"))
     : "You are Central Command, the orchestrator for Project Latveria."
   const surface = [
@@ -72,14 +77,22 @@ export default Plugin.define({
         description: "Run or talk to Project Latveria (queue, one issue, feedback, status)",
         execute: async ({ sessionID, prompt, delivery }) => {
           const state = stateRoot(directory)
+          const posix = (value: string) => value.split(path.sep).join("/")
+          const denyFor = (absolute: string, relative: string) =>
+            [...new Set([absolute, posix(absolute), relative, posix(relative), `**/${posix(relative)}`])]
+          const resources = [
+            ...denyFor(path.join(state, "**"), ".latveria/jobs/**"),
+            ...denyFor(path.join(directory, "latveria", "config.json"), "latveria/config.json"),
+            ...denyFor(path.join(directory, "latveria", "checks.sh"), "latveria/checks.sh"),
+            ...denyFor(path.join(directory, "latveria", "checks.ps1"), "latveria/checks.ps1"),
+            ...denyFor(path.join(directory, "latveria", "bin", "**"), "latveria/bin/**"),
+            "**/job.json",
+          ]
           await ctx.session.update({
             sessionID,
-            permissions: [
-              { action: "edit", resource: path.join(state, "**"), effect: "deny" },
-              { action: "edit", resource: path.join(directory, "latveria", "config.json"), effect: "deny" },
-              { action: "edit", resource: path.join(directory, "latveria", "checks.sh"), effect: "deny" },
-              { action: "edit", resource: path.join(directory, "latveria", "bin", "**"), effect: "deny" },
-            ],
+            permissions: ["edit", "write"].flatMap((action) =>
+              resources.map((resource) => ({ action, resource, effect: "deny" as const })),
+            ),
           })
           await ctx.session.prompt({
             ...prompt,

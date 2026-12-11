@@ -1,5 +1,9 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs"
 import path from "node:path"
+import { fileURLToPath } from "node:url"
+
+/** Directory containing this module (the plugin package root when installed). */
+export const PLUGIN_DIR = path.dirname(fileURLToPath(import.meta.url))
 
 /**
  * Surface-neutral tier per agent. Canonical roster: plan/rebrand-map.md §3.
@@ -47,16 +51,24 @@ function frontmatterField(markdown: string, field: string): string | undefined {
 /**
  * Load the Doombot roster from the canonical agent definitions.
  *
- * `agents/*.md` in the repository root is the single source of truth for both
- * surfaces: Antigravity reads the frontmatter, OpenCode reuses the body as the
- * subagent system prompt.
+ * Search order (first hit wins):
+ * 1. `<workspace>/agents/` — repo-local canonical definitions (this repo).
+ * 2. `<plugin>/prompts/agents/` — prompts bundled in the published package.
+ * 3. `<plugin>/../../../agents/` — repo checkout layout (dev).
+ *
+ * Antigravity reads the same files' frontmatter; OpenCode reuses the body.
  */
 export function loadAgents(
   directory: string,
   models: Record<string, string | undefined>,
 ): AgentSpec[] {
-  const agentsDir = path.join(directory, "agents")
-  if (!existsSync(agentsDir)) return []
+  const candidates = [
+    path.join(directory, "agents"),
+    path.join(PLUGIN_DIR, "prompts", "agents"),
+    path.join(PLUGIN_DIR, "..", "..", "..", "agents"),
+  ]
+  const agentsDir = candidates.find((dir) => existsSync(dir))
+  if (!agentsDir) return []
   return readdirSync(agentsDir)
     .filter((file) => file.startsWith("latveria-") && file.endsWith(".md"))
     .sort()

@@ -29,13 +29,22 @@ class HookTest(unittest.TestCase):
         self.assertEqual(res.returncode, 0)
         self.assertEqual(json.loads(res.stdout)["decision"], "deny")
 
+    def test_allows_agent_artifacts_under_state(self):
+        # Doombots legitimately write intake/spec/build/review markdown there.
+        for name in ("intake.md", "spec.md", "build.md", "decision.md"):
+            event = {
+                "tool_name": "write_file",
+                "tool_input": {"file_path": str(ROOT / ".latveria" / "jobs" / "001-x" / name)},
+            }
+            self.assertEqual(json.loads(run_hook(event).stdout), {"decision": "allow"}, name)
+
     def test_denies_protected_engine_edits(self):
         event = {"tool_name": "write_file", "tool_input": {"file_path": str(ROOT / "latveria" / "config.json")}}
         self.assertEqual(json.loads(run_hook(event).stdout)["decision"], "deny")
 
     def test_allows_normal_edits(self):
         event = {"tool_name": "edit_file", "tool_input": {"file_path": str(ROOT / "latveria" / "dashboard.html")}}
-        self.assertEqual(json.loads(run_hook(event).stdout), {})
+        self.assertEqual(json.loads(run_hook(event).stdout), {"decision": "allow"})
 
     def test_ignores_non_path_content(self):
         event = {
@@ -45,12 +54,12 @@ class HookTest(unittest.TestCase):
                 "content": str(ROOT / ".latveria" / "jobs" / "x" / "job.json"),
             },
         }
-        self.assertEqual(json.loads(run_hook(event).stdout), {})
+        self.assertEqual(json.loads(run_hook(event).stdout), {"decision": "allow"})
 
     def test_fails_open_on_bad_input(self):
         res = subprocess.run([sys.executable, str(HOOK)], input="not json", capture_output=True, text=True)
         self.assertEqual(res.returncode, 0)
-        self.assertEqual(json.loads(res.stdout), {})
+        self.assertEqual(json.loads(res.stdout), {"decision": "allow"})
 
 
 if __name__ == "__main__":

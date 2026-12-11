@@ -1,7 +1,7 @@
-# ADR-0003 — Runtime Directory Location (provisional)
+# ADR-0003 — Runtime Directory Location
 
-- **Status:** Provisional — blocked on `agy` CLI availability
-- **Date:** 2026-12-10
+- **Status:** Accepted (confirmed by `agy plugin validate --strict`, 2026-12-11)
+- **Date:** 2026-12-10 (confirmed 2026-12-11)
 - **Phase:** 03 (Antigravity Plugin Scaffold)
 - **Deciders:** Project owner
 
@@ -13,8 +13,9 @@ The transformation plan places the runtime engine at `<plugin-root>/latveria/`
 `agents/`, `rules/`, `mcp_config.json`, `hooks.json` and `scripts/`. Its
 validator warns under `--strict` about files that the loader ignores.
 
-The `agy` CLI is **not installed** in the current development environment, so
-`agy plugin validate --strict .` could not be executed in Phase 03.
+The `agy` CLI (1.5.25) is installed at `~/.gemini/bin/agy.exe` on this machine
+(it was simply not on `PATH`). `agy plugin validate --strict .` passes with
+zero findings, so the loader accepts the `latveria/` runtime directory.
 
 ## Options
 
@@ -25,15 +26,13 @@ The `agy` CLI is **not installed** in the current development environment, so
 
 ## Decision
 
-**Provisional Option A** (`latveria/`) per the transformation plan. If
-`agy plugin validate --strict .` reports warnings for it once the CLI is
-available, relocate the engine to `scripts/latveria/` (Option B) and update all
-references in one change.
+**Option A** (`latveria/`) per the transformation plan — confirmed. No
+relocation to `scripts/latveria/` is needed.
 
 ## Consequences
 
 - All current references use `latveria/` (README, DESIGN, skill, rules, plan).
-- Path resolution must be centralized (one constant/helper) so relocation is a
-  one-file change.
-- Phase 06 (verification) must run the strict validation on a machine with
-  Antigravity installed and either confirm this ADR or supersede it.
+- Path resolution is centralized (one constant/helper) so a future relocation
+  would still be a small change.
+- `agy plugin validate --strict .` and on a clean staged copy both pass with
+  zero findings (Phase 06 evidence).

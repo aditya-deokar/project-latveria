@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-2A7F4F)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-E0A62D?logo=python&logoColor=white)](https://www.python.org)
 [![Surfaces: Antigravity | OpenCode](https://img.shields.io/badge/surfaces-Antigravity%20%7C%20OpenCode-1d261e)](#requirements)
-[![Version](https://img.shields.io/badge/version-0.1.0-E0A62D)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.1.1-E0A62D)](CHANGELOG.md)
 
 Project Latveria is an autonomous software engineering framework: specialized
 agents take a GitHub issue through intake, specification, implementation,
@@ -39,6 +39,11 @@ intake → route → spec → build → gate → review → approve → merge | 
 - Job state lives in files and survives interrupted sessions (write-ahead
   event log + recovery replay).
 
+![Project Latveria Command Board](docs/assets/command-board.jpeg)
+
+*The Command Board (demo data): pipeline chambers, round verdicts, and the
+needs-human queue.*
+
 ## Status
 
 Early development (`0.1.0`). The engine, both surface plugins and the test
@@ -66,11 +71,16 @@ agy plugin list
 Or copy this folder into `.agents/plugins/latveria/` (workspace) or
 `~/.gemini/config/plugins/latveria/` (global).
 
-**OpenCode V2**: the plugin at `.opencode/plugins/latveria/` auto-loads when this
-repository is the workspace. It registers `/latveria`, the eight Doombots and
-the `latveria_*` engine tools. Optional model-tier mapping:
-`.opencode/latveria-models.json` (`{"pro": "provider/model"}`; absent tiers
-inherit the session model).
+**OpenCode V2:** install the published plugin:
+
+```bash
+opencode plugin add latveria-opencode@0.1.1
+```
+
+Or, in this repository, the local plugin at `.opencode/plugins/latveria/` auto-loads.
+It registers `/latveria`, the eight Doombots and the `latveria_*` engine tools.
+Optional model-tier mapping: `.opencode/latveria-models.json`
+(`{"pro": "provider/model"}`; absent tiers inherit the session model).
 
 ## Quick start
 

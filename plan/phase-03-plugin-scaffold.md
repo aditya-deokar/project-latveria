@@ -89,7 +89,7 @@ fields; the current schema also supports `$schema`, `skills`, `license`,
 
 ### W4 — Early validation checkpoint (ADR-0003 if needed)
 
-- [ ] Run `agy plugin validate ./` on the skeleton. **BLOCKED: `agy` CLI is not installed in this environment.**
+- [x] Run `agy plugin validate ./` on the skeleton. *(2026-12-11: `agy` 1.5.25 at `~/.gemini/bin/agy.exe` (not on PATH); strict validation passes with zero findings.)*
 - [x] Confirm the loader accepts the `latveria/` runtime directory. If it emits warnings for non-component files under `--strict`, record ADR-0003 and relocate the runtime to `scripts/latveria/` (a documented component dir that preserves helper scripts). *(Cannot confirm without the CLI; ADR-0003 records the provisional decision and the relocation fallback.)*
 - [x] Confirm `skills/latveria/SKILL.md` frontmatter `name` matches its folder (`latveria`).
 - [x] Plan for multi-tool coexistence: from Phase 07 the repo will also contain `.opencode/` and `opencode.jsonc`. Antigravity safely ignores other-tool files but warns on them; record the expected warnings and the filtered CI command now so the `--strict` policy is unambiguous. *(`.opencode/` not added yet; policy recorded in ADR-0003/rebrand-map; CI filtering comes in Phase 10.)*
@@ -107,7 +107,7 @@ fields; the current schema also supports `$schema`, `skills`, `license`,
 
 ## Exit criteria
 
-- [ ] `agy plugin validate ./` exits 0 errors. **Blocked: CLI unavailable.**
+- [x] `agy plugin validate ./` exits 0 errors.
 - [x] Manifest is schema-valid and contains no unsupported keys. *(Static validation.)*
 - [x] Logo renders legibly in both themes. *(Gold/cream on green, transparent background.)*
 - [x] Runtime directory location decided and recorded. *(ADR-0003, provisional.)*

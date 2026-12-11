@@ -1,1 +1,6 @@
 job_id,issue,surface,pre_estimate_min,started_at,ended_at,human_minutes,interventions,outcome,verified,interrupted,recovered,root_cause,notes
+001-add-a-subtract-function,1,antigravity,10,2026-12-10T19:53:15Z,2026-12-10T21:22:41Z,3,0,merged,yes,yes,yes,environment,BOM config crash and hook guard fixed mid-run then resumed
+002-add-readme-with-usage,2,opencode,10,2026-12-10T21:25:30Z,2026-12-11T11:05:03Z,3,2,merged,yes,no,no,,two human nudges (check/continue); driver decode crash did not affect build
+003-add-a-power-function,3,opencode,10,2026-12-11T11:05:16Z,2026-12-11T11:10:13Z,3,0,merged,yes,no,no,,clean run
+004-add-a-divide-function,4,antigravity,20,2026-12-11T11:10:28Z,2026-12-11T12:09:09Z,3,0,merged,yes,yes,yes,permission,reviewer read_file prompt auto-denied in headless mode; reran with permissions approved
+005-add-docstrings-to-add,5,opencode,5,2026-12-11T12:09:33Z,2026-12-11T12:20:16Z,3,0,merged,yes,no,no,,clean run

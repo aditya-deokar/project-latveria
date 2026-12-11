@@ -12,15 +12,15 @@ Status: **prepared, not submitted** (needs `agy` validation and the owner's acco
 | `version` | `0.1.0` | ✅ |
 | `logo` | `assets/logo.svg` (256×256, transparent, 1:1) | ✅ |
 | `suggestedPrompts` | 3 actionable prompts | ✅ |
-| `author` | `{ "name": "Project Latveria" }` (placeholder) | ◐ update with publisher identity |
+| `author` | `{ "name": "Project Latveria", "url": "https://github.com/aditya-deokar" }` | ✅ publisher = GitHub profile |
 | `license` | `MIT` | ✅ |
 | `keywords` | 5 lowercase keywords | ✅ |
-| `repository` | `https://github.com/aditya-deokar/project-latveria` | ◐ add to manifest |
-| `homepage` | not set | ☐ decide URL |
+| `repository` | `https://github.com/aditya-deokar/project-latveria` | ✅ in manifest |
+| `homepage` | `https://github.com/aditya-deokar/project-latveria` | ✅ in manifest |
 
 ## Pre-submission checks
 
-- [ ] `agy plugin validate --strict ./` → zero errors, no unresolved warnings. **Blocked: `agy` CLI not installed in this environment.**
+- [x] `agy plugin validate --strict ./` → zero errors, no unresolved warnings. *(2026-12-11, `agy` 1.5.25.)*
 - [x] `README.md` at plugin root (Marketplace detail content).
 - [x] Logo legible on light and dark themes.
 - [x] Name/displayName do not start with "Antigravity", "Gemini", "Claude" or "Cursor".
@@ -37,9 +37,9 @@ antigravity://plugin/latveria?marketplace=antigravity-plugins-partners
 
 ## OpenCode distribution
 
-- [ ] Decide the npm package name (`latveria-opencode` or `@latveria/opencode-plugin`) and npm account.
-- [ ] `npm publish` from `.opencode/plugins/latveria/`.
-- [ ] Verify `opencode plugin add <package>@0.1.0` and `opencode plugin list`.
+- [x] Decide the npm package name (`latveria-opencode` published as `0.1.0`).
+- [x] `npm publish` from `.opencode/plugins/latveria/` (via automation token; revoke after use).
+- [x] Verified `opencode plugin add latveria-opencode@0.1.0` into an isolated config.
 
 ## Notes
 

@@ -89,8 +89,8 @@ Supporting references:
 | 03 Antigravity scaffold | ◐ Implemented; `agy` validation pending (CLI not installed) |
 | 04 Skills, agents & rules | ◐ Implemented; runtime checks pending (`agy` not installed) |
 | 05 Runtime & dashboard | ✅ Complete (2026-12-10) |
-| 06 Verify, package, install | ◐ Repo+local checks done; Antigravity install/e2e blocked (`agy` unavailable) |
-| 07 OpenCode target | ◐ Implemented; plugin loads live; `/latveria` invocation & Antigravity-side checks pending |
-| 08 Pilot & metrics | ◐ Harness ready; pilot run awaiting real issues & both surfaces |
-| 09 Adapter architecture | ◐ Implemented; `agy` validation pending |
-| 10 Release & distribution | ◐ v0.1.0 released; CI green on 3 OSes; v1.0/Marketplace/npm pending |
+| 06 Verify, package, install | ✅ Complete (Antigravity e2e merged PR #6) |
+| 07 OpenCode target | ✅ Complete (M2: both surfaces working) |
+| 08 Pilot & metrics | ✅ Complete (5/5 merged, baseline recorded) |
+| 09 Adapter architecture | ✅ Complete (strict validation passes) |
+| 10 Release & distribution | ◐ v0.1.1 published; v1.0/Marketplace pending |

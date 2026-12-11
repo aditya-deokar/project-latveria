@@ -63,6 +63,24 @@ class PromptParityTest(unittest.TestCase):
         self.assertNotIn("You are the intake", source)
         self.assertNotIn("VERDICT:", source)
 
+    def test_bundled_prompts_match_canonical(self):
+        bundled = OPENCODE / "prompts" / "agents"
+        for f in AGENTS.glob("latveria-*.md"):
+            copy = bundled / f.name
+            self.assertTrue(copy.exists(), f.name)
+            self.assertEqual(
+                copy.read_text(encoding="utf-8").replace("\r\n", "\n"),
+                f.read_text(encoding="utf-8").replace("\r\n", "\n"),
+                f.name,
+            )
+        bundled_skill = OPENCODE / "prompts" / "SKILL.md"
+        canonical_skill = ROOT / "skills" / "latveria" / "SKILL.md"
+        self.assertTrue(bundled_skill.exists())
+        self.assertEqual(
+            bundled_skill.read_text(encoding="utf-8").replace("\r\n", "\n"),
+            canonical_skill.read_text(encoding="utf-8").replace("\r\n", "\n"),
+        )
+
     def test_skill_name_matches_directory(self):
         skill = ROOT / "skills" / "latveria" / "SKILL.md"
         meta = frontmatter(skill.read_text(encoding="utf-8"))

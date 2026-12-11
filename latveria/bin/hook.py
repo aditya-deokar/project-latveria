@@ -36,12 +36,14 @@ def main() -> int:
     try:
         event = json.load(sys.stdin)
     except (json.JSONDecodeError, OSError):
-        print("{}")
+        # Fail open: PreToolUse requires an explicit decision, and a broken
+        # hook must never deadlock the pipeline.
+        print('{"decision": "allow"}')
         return 0
 
     config = load_config()
+    state = state_root(config).resolve()
     targets = [
-        state_root(config),
         ENGINE / "config.json",
         ENGINE / "checks.sh",
         ENGINE / "checks.ps1",
@@ -56,11 +58,25 @@ def main() -> int:
         except OSError:
             continue
 
+    base = event.get("cwd") or next(iter(event.get("workspacePaths") or []), None)
     for text in path_strings(event):
         try:
-            path = Path(text).resolve()
+            candidate = Path(text)
+            if not candidate.is_absolute() and base:
+                candidate = Path(base) / candidate
+            path = candidate.resolve()
         except OSError:
             continue
+        # Engine-owned state: job.json and the write-ahead event log only.
+        # Agents legitimately write intake/spec/build/review/decision markdown
+        # in the same folders, so guarding the whole state root would deadlock
+        # the pipeline.
+        if path.name in {"job.json", "events.jsonl"} and state in path.parents:
+            print(json.dumps({
+                "decision": "deny",
+                "reason": f"Latveria protects {path.name}. Change state through the engine, not an agent edit.",
+            }))
+            return 0
         for target in resolved:
             if path == target or target in path.parents:
                 print(json.dumps({
@@ -68,7 +84,7 @@ def main() -> int:
                     "reason": f"Latveria protects {target}. Change state through the engine, not an agent edit.",
                 }))
                 return 0
-    print("{}")
+    print('{"decision": "allow"}')
     return 0
 
 
