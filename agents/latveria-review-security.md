@@ -2,7 +2,7 @@
 name: latveria-review-security
 description: Latveria review lens. Reviews a job branch for security issues and writes round-N/review-security.md.
 model: pro
-mainAgent: false
+mainAgent: true
 subagent: true
 tools:
   - read_file

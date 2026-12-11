@@ -2,7 +2,7 @@
 name: latveria-intake
 description: Latveria pipeline step 1. Judges a GitHub issue (ACCEPT, NEEDS-INFO or REJECT), rates its risk and surfaces, and writes intake.md.
 model: pro
-mainAgent: false
+mainAgent: true
 subagent: true
 tools:
   - read_file

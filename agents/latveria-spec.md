@@ -2,7 +2,7 @@
 name: latveria-spec
 description: Latveria pipeline step 2. Turns an accepted issue and intake's scope into a specification with testable acceptance criteria (spec.md).
 model: pro
-mainAgent: false
+mainAgent: true
 subagent: true
 tools:
   - read_file

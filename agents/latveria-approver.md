@@ -2,7 +2,7 @@
 name: latveria-approver
 description: Latveria final gate. After an all-PASS review round, decides whether the PR merges (APPROVE) or goes to a human (ESCALATE), and writes decision.md.
 model: pro
-mainAgent: false
+mainAgent: true
 subagent: true
 tools:
   - read_file

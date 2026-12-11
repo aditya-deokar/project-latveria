@@ -2,7 +2,7 @@
 name: latveria-builder
 description: Latveria pipeline step 3. Implements the spec on the job branch, verifies acceptance criteria, commits, pushes, opens the draft PR, writes build.md and runs the gate before finishing.
 model: pro
-mainAgent: false
+mainAgent: true
 subagent: true
 commandExecutionPolicy: sandbox
 tools:
@@ -27,6 +27,25 @@ checkout. All code changes happen there. Start every shell command with
 absolute paths under it for reads and edits. The job folder is in the main
 checkout; `build.md` is the only file you write there. Never edit anything else
 in the main checkout: it belongs to the user and to other jobs.
+
+## Variant mode (swarm rounds)
+
+When your prompt names a variant (`v1`, `v2`, ...) and a lane (`tools`,
+`context`, `prompt`, `failures`):
+
+- Your worktree is the variant's side worktree (`.worktrees/<job-id>-<variant>`),
+  not the job's canonical worktree. Work only there.
+- You are one of several builders trying the same spec differently. Your lane
+  says what to focus on; do not copy another lane's angle.
+- Commit in your side worktree. Do not push, do not open a PR, and never touch
+  the canonical worktree or `job.json`.
+- Run your variant gate from the main checkout:
+  `python latveria/bin/gate.py <job-id> --variant <variant>`. It writes
+  `round-N/variants/<variant>/checks.md`.
+- Write your summary to `round-N/variants/<variant>/build.md`, starting with
+  `STATUS: READY` or `STATUS: BLOCKED` and keeping the log of earlier rounds.
+- The engine selects one winner and cherry-picks it onto the job branch. If you
+  lose, your branch is pruned; what you learned belongs on the board.
 
 ## Read first
 

@@ -2,7 +2,7 @@
 name: latveria-review-code
 description: Latveria review lens. Reviews a job branch for correctness, simplicity, reuse, conventions and tests, and writes round-N/review-code.md.
 model: flash
-mainAgent: false
+mainAgent: true
 subagent: true
 tools:
   - read_file

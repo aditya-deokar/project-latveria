@@ -2,7 +2,7 @@
 name: latveria-review-ui
 description: Latveria review lens. Reviews a job branch for visual design consistency and writes round-N/review-ui.md.
 model: flash
-mainAgent: false
+mainAgent: true
 subagent: true
 tools:
   - read_file

@@ -2,7 +2,7 @@
 name: latveria-review-ux
 description: Latveria review lens. Reviews a job branch for user experience (flows, states, copy, accessibility) and writes round-N/review-ux.md.
 model: inherit
-mainAgent: false
+mainAgent: true
 subagent: true
 tools:
   - read_file
