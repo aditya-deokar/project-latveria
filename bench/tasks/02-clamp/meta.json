@@ -1,0 +1,6 @@
+{
+  "title": "clamp() ignores the lower bound",
+  "difficulty": "easy",
+  "minutes": 8,
+  "summary": "apply both bounds, inclusively, to ints and floats"
+}

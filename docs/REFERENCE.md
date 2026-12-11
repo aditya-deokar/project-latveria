@@ -42,6 +42,8 @@ swarm start <mission-file> [--budget] [--rounds] [--lanes] · swarm status [<cam
 swarm round <campaign> · swarm add <campaign> <job> <lane> <lead> · swarm sync <campaign>
 swarm pause|resume|stop <campaign> · swarm report <campaign>
 sandbox.py <job> [--variant <v>] [--network none|bridge] [--env NAME] [--dry-run] -- <command...>
+bench.py list · bench.py prepare <task> [--root] · bench.py score <task> <dir> [--label] [--cost] [--record]
+bench.py report [<results.jsonl>] [--html <path>]
 ```
 
 The Royal Archives board is shared memory across jobs: the engine records

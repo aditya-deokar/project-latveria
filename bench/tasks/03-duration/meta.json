@@ -1,0 +1,6 @@
+{
+  "title": "parse_duration() only understands hours",
+  "difficulty": "medium",
+  "minutes": 15,
+  "summary": "h/m/s parts in any order, empty is 0, invalid raises ValueError"
+}

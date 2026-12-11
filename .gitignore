@@ -13,3 +13,7 @@ node_modules/
 
 # Reference clone (third-party, kept out of the repository)
 /build-your-first-agent-swarm/
+
+# Benchmark outputs (regenerate with bench.py)
+/bench/report.html
+/bench/results.jsonl

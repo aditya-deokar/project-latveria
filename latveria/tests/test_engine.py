@@ -28,7 +28,7 @@ class EngineTestCase(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix="latveria-test-"))
         self.repo = self.tmp / "repo"
         (self.repo / "latveria" / "bin").mkdir(parents=True)
-        for name in ("job.py", "gate.py", "route.py", "_lib.py", "sandbox.py"):
+        for name in ("job.py", "gate.py", "route.py", "_lib.py", "sandbox.py", "bench.py"):
             shutil.copy(BIN / name, self.repo / "latveria" / "bin" / name)
         shutil.copy(ROOT / "latveria" / "__init__.py", self.repo / "latveria" / "__init__.py")
         for package in ("core", "adapters"):
@@ -838,6 +838,21 @@ class EngineTestCase(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn("resume", res.stdout)
         self.assertIn("author replied", res.stdout)
+
+
+    def test_bench_prepare_makes_a_job(self):
+        task = self.repo / "bench" / "tasks" / "01-demo"
+        (task / "seed").mkdir(parents=True)
+        (task / "hidden").mkdir()
+        (task / "task.md").write_text("Fix it.", encoding="utf-8")
+        (task / "meta.json").write_text(
+            json.dumps({"title": "demo", "difficulty": "easy", "minutes": 5, "summary": "s"}), encoding="utf-8")
+        (task / "seed" / "app.txt").write_text("hello", encoding="utf-8")
+        root = self.tmp / "bench-root"
+        res = self._run("bench.py", "prepare", "01-demo", "--root", str(root))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertTrue((root / "01-demo" / ".latveria" / "jobs").exists())
+        self.assertIn("job:", res.stdout)
 
 
 class LibTest(unittest.TestCase):
