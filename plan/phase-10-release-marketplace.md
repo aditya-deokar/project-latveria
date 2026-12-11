@@ -71,7 +71,7 @@ Pre-publish checklist (from the official docs):
 
 ## Exit criteria
 
-- [x] CI green on all three OSes (including the OpenCode package checks). *(Run `48620566478`: checks on windows-latest, ubuntu-latest, macos-latest; OpenCode plugin typecheck+load; engine dry run; Antigravity validation job skipped without `agy`.)*
+- [x] CI green on all three OSes (including the OpenCode package checks). *(Runs `48620566478` (v0.1.0) and `48796263300` (v0.1.1 alignment): checks on windows/ubuntu/macos, OpenCode typecheck+load, dry run, Antigravity validation job.)*
 - [ ] `v1.0.0` tagged and installable from the repo. **Pending pilot metrics.**
 - [ ] Marketplace submission sent (or plugin published) with all required fields. **Owner action + `agy`.**
 - [x] OpenCode package published to npm and installable via `opencode plugin add`. *(`latveria-opencode@0.1.0`; isolated install verified.)*
