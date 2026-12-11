@@ -7,6 +7,45 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
+### Added
+
+- Swarm track (S0–S5): a shared Royal Archives board with engine auto-posts
+  and a bounded, quoted context digest; variant Doombots with gated
+  selection, promotion and pruning; a comparative forge (repeated
+  base/candidate runs, Wilson intervals, noise floor, baseline cache); bounded
+  swarm campaigns; and an opt-in hardened sandbox primitive.
+- Metrics baseline collector (`latveria/bin/metrics.py`) with the vision §7
+  metric definitions.
+- Benchmark corpus and tool (`bench/`, `latveria/bin/bench.py`): three tasks
+  with hidden exams, a scorer and an HTML report.
+- `job.py cost` to price recorded usage; `gh` reads now retry from the
+  `retry` config.
+- OpenCode bridge: board, variants, swarm and cost commands; the gate tool
+  accepts a variant.
+- Swarm documentation (`swarm-docs/`), ADR-0008 (shared data location) and
+  the system audit (`audit.md`).
+
+### Fixed
+
+- Audit remediation: bounded-wait locks on Windows; gate timeouts and a
+  post-run worktree check; protected paths checked before checks run;
+  intent/outcome write-ahead log; create and slot locking; job-id path
+  validation; board id counter and compaction; corrupt event-log tolerance;
+  sandbox credential-name refusal and non-root default on POSIX; campaign
+  cost persistence; forge cache fingerprinting and interleaved runs; metrics
+  first-pass measured on round 1 only.
+- CI: ruff lint step with an explicit policy (`pyproject.toml`).
+
+### Verified
+
+- 140 engine tests pass (1 Docker-gated test skipped).
+- Sandbox smoke run with Muse Ember 1.1 as a builder
+  (`metrics/SANDBOX-SMOKE.md`).
+- OpenCode package version aligned across `plugin.json`, `package.json` and
+  the changelog.
+
 ## [0.1.1] - 2026-12-11
 
 ### Fixed
@@ -52,6 +91,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   CLI.
 - Pilot metrics have not been collected yet (`metrics/BASELINE.md`).
 
-[Unreleased]: https://github.com/aditya-deokar/project-latveria/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/aditya-deokar/project-latveria/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/aditya-deokar/project-latveria/releases/tag/v0.2.0
 [0.1.1]: https://github.com/aditya-deokar/project-latveria/releases/tag/v0.1.1
 [0.1.0]: https://github.com/aditya-deokar/project-latveria/releases/tag/v0.1.0
