@@ -115,6 +115,59 @@ A job is finished for this run at `merged`, `rejected`, `needs-info` or
 `needs-human`. A person may merge a PR by hand at any stage; `job.py queue`
 then moves the job to `merged`; stop any agents still running for it.
 
+## Variant Doombots (swarm mode)
+
+Only when `swarm.enabled` is true in `latveria/config.json` and the job is in
+`build`:
+
+1. `job.py variants start <id> <lane>...` creates one side worktree per lane
+   (at least two lanes, at most `swarm.max_variants`; lanes must differ).
+2. Spawn one `latveria-builder` per variant, named `builder-<id>-<v>`, with its
+   lane and variant in the prompt. Each works only in its side worktree,
+   commits there, runs `gate.py <id> --variant <v>` and writes
+   `round-N/variants/<v>/build.md`. None of them pushes.
+3. When every variant has gate evidence: `job.py variants select <id>` writes
+   `round-N/variants.md`. With `swarm.pick: approver`, the approver reads it
+   and decides; otherwise the engine picks.
+4. `job.py variants promote <id> [<v>]` cherry-picks the winner onto the job
+   branch, copies its `build.md`, and prunes the rest.
+5. Continue the normal pipeline: `gate.py <id>`, then advance to `gate`.
+6. In swarm mode, before `approve`: `python latveria/bin/forge.py <id>`.
+   MERGE (exit 0) is required; REFUSE (1) sends the job back with the numbers;
+   RETRY (2) means the check itself broke, so try again later.
+
+## /latveria swarm
+
+A campaign is a bounded self-improvement mission, not a delivery run. It reuses
+the pipeline: each candidate is a normal job, variants are builders, the forge
+is the judge, and the board is the memory. Merges still go through
+`approve → job.py merge`; agents never merge.
+
+```text
+job.py swarm start <mission-file> [--budget USD] [--rounds N] [--lanes a,b]
+job.py swarm status [<campaign>] [--json]
+job.py swarm round <campaign>          open the next round
+job.py swarm add <campaign> <job> <lane> <lead>
+job.py swarm sync <campaign>           pull candidate status and cost from jobs
+job.py swarm pause|resume|stop <campaign>
+job.py swarm report <campaign>         write report.md
+```
+
+Per round:
+
+1. `swarm sync` and `swarm status`: what is open, forged, merged, refused, and what it cost.
+2. The steward reads the board and the last gate/review failures and writes ONE
+   lead per lane. Different lanes get different leads.
+3. For each lead: create a job as usual, run it (with variants when enabled),
+   and register it: `swarm add <campaign> <job> <lane> "<lead>"`.
+4. Run candidates through the normal pipeline, forge included.
+5. `swarm sync`: forged candidates wait for a human merge, refused ones are
+   pruned, merged ones count.
+6. When the budget or the round limit is reached (`status` says so), run
+   `swarm report` and `swarm stop`.
+
+A mission file states an outcome, a budget and constraints, never a step list.
+
 ## /latveria run
 
 1. Run `job.py queue`. Each line is `action  issue  job  stage  note`: `resume`,
