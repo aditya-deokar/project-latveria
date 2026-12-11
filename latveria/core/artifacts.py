@@ -69,7 +69,16 @@ class FileArtifactStore:
             handle.write(line + "\n")
 
     def events(self, job_id: str) -> list:
+        """Transition records; a corrupt line is skipped, never fatal."""
         path = self.job_dir(job_id) / "events.jsonl"
         if not path.exists():
             return []
-        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        out = []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            try:
+                out.append(json.loads(line))
+            except ValueError:
+                continue
+        return out

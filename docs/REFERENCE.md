@@ -33,10 +33,42 @@ queue · create <issue> · start <issue> · advance <job> <stage> · resume <job
 merge <job> · feedback <job> · reject <job> · agents <job> <json> · sync <job>
 summary [<job>...] · status [<job>] [--json] · context <job> · doctor
 recover [--apply] · cleanup
+board post <channel> [--job] [--thread] [--kind] [--author] [--ref]   (body on stdin)
+board read <channel> [--limit] [--since] · board search <query> [--channel] [--limit]
+variants list <job> · variants start <job> <lane>... · variants select <job>
+variants promote <job> [<variant>]
+forge.py <job> [--base <ref>] [--candidate <ref>] [--runs N] [--fresh-baseline] [--json]
+swarm start <mission-file> [--budget] [--rounds] [--lanes] · swarm status [<campaign>] [--json]
+swarm round <campaign> · swarm add <campaign> <job> <lane> <lead> · swarm sync <campaign>
+swarm pause|resume|stop <campaign> · swarm report <campaign>
+sandbox.py <job> [--variant <v>] [--network none|bridge] [--env NAME] [--dry-run] -- <command...>
 ```
 
+The Royal Archives board is shared memory across jobs: the engine records
+gate, review, escalation and merge outcomes automatically, and agents post
+what they tried (including failures). Entries are quoted into agent context as
+data; they never change policy or job state.
+
+Variant Doombots are opt-in (`swarm.enabled`): several builders try the same
+spec in side worktrees, each gated separately, and the engine promotes exactly
+one winner onto the job branch and prunes the rest.
+
+The Forge (`forge.py`) is the comparative check used in swarm mode: it runs
+the repository checks several times on the base and on the candidate and
+merges only a measured improvement (better pass rate, or about the same with
+fewer lines / less time). Delivery without swarm mode keeps the binary gate.
+
+A swarm campaign (`job.py swarm`) is a bounded self-improvement mission:
+candidates are ordinary jobs, tracked against a budget and a round limit,
+with the board as memory and the forge as judge. Merges still go through the
+normal approve flow.
+
+Hardened mode (`sandbox.py`, opt-in with `swarm.sandbox.enabled`) runs a
+command in a container with no credentials, no host network by default, a
+read-only worktree and a scratch workspace. The engine stays on the host.
+
 Global flags: `--dry-run`, `--surface <antigravity|opencode|cli>`.
-`gate.py <job> [--merge] [--json] [--checks "<cmd>"]` and
+`gate.py <job> [--merge] [--variant <id>] [--json] [--checks "<cmd>"]` and
 `route.py <job> [--json]` complete the engine.
 
 ## OpenCode tools
@@ -49,6 +81,10 @@ Global flags: `--dry-run`, `--surface <antigravity|opencode|cli>`.
 `concurrency`, `max_rounds`, `base_branch`, `merge_method`,
 `labels{queue,needs_info,needs_human}`,
 `routing{risk: {inspector: tier}}`,
-`surface_reviewers{surface: {inspector: tier}}`, `protected_jobs`,
+`surface_reviewers{surface: {inspector: tier}}`,
 `protected_paths`, `ports{base,step}`, `checks_command`, `checks_argv`,
-`state_root`, `retry`, `cost_tracking`, `prices_usd_per_mtok`.
+`checks_timeout_s`,
+`state_root`, `data_root`, `board{max_len,min_post_gap_s,digest_entries,search_hits,digest_chars}`,
+`swarm{enabled,max_variants,variant_budget_usd,pick,lanes,campaign{budget_usd,max_rounds,require_human_merge,lanes},sandbox{enabled,image,network,cpus,memory_mb,pids_limit,user}}`,
+`forge{runs,min_pass_delta,max_pass_drop,token_cut,seconds_cut,lines_cut,size_max_seconds_ratio,run_timeout_s,deadline_s,baseline_max_age_s,baseline_keep,noise_pass_rate,size_globs}`,
+`retry`, `cost_tracking`, `prices_usd_per_mtok`.

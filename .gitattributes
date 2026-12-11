@@ -1,0 +1,8 @@
+# Packaging: planning, metrics, reference material and the audit stay in the
+# repository but not in release archives (git archive / marketplace bundles).
+/plan export-ignore
+/swarm-docs export-ignore
+/build-your-first-agent-swarm export-ignore
+/metrics export-ignore
+/audit.md export-ignore
+/.github export-ignore

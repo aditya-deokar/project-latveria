@@ -10,3 +10,6 @@ __pycache__/
 
 # Node / TypeScript (OpenCode plugin)
 node_modules/
+
+# Reference clone (third-party, kept out of the repository)
+/build-your-first-agent-swarm/

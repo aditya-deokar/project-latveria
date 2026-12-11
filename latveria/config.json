@@ -39,7 +39,53 @@
   },
   "checks_command": "bash latveria/checks.sh",
   "checks_argv": null,
+  "checks_timeout_s": 3600,
   "state_root": null,
+  "data_root": null,
+  "board": {
+    "max_len": 1200,
+    "min_post_gap_s": 10,
+    "digest_entries": 10,
+    "search_hits": 5,
+    "digest_chars": 2000
+  },
+  "swarm": {
+    "enabled": false,
+    "max_variants": 1,
+    "variant_budget_usd": 5,
+    "pick": "gate",
+    "lanes": ["tools", "context", "prompt", "failures"],
+    "campaign": {
+      "budget_usd": 25,
+      "max_rounds": 20,
+      "require_human_merge": true,
+      "lanes": ["failures", "context", "tools", "spec", "steward"]
+    },
+    "sandbox": {
+      "enabled": false,
+      "image": "python:3.12-slim",
+      "network": "none",
+      "cpus": 1,
+      "memory_mb": 2048,
+      "pids_limit": 256,
+      "user": null
+    }
+  },
+  "forge": {
+    "runs": 3,
+    "min_pass_delta": 0.06,
+    "max_pass_drop": 0.04,
+    "token_cut": 0.30,
+    "seconds_cut": 0.20,
+    "lines_cut": 0.15,
+    "size_max_seconds_ratio": 1.10,
+    "run_timeout_s": 1800,
+    "deadline_s": 3600,
+    "baseline_max_age_s": 10800,
+    "baseline_keep": 2,
+    "noise_pass_rate": null,
+    "size_globs": ["*.py"]
+  },
   "retry": {
     "max_attempts": 2,
     "backoff_seconds": 5

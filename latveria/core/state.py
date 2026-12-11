@@ -65,6 +65,8 @@ def legal_transition(old: str, new: str) -> bool:
 
 
 def validate_job(job: dict) -> None:
+    if not isinstance(job, dict):
+        raise Refused("job.json: not an object")
     for key, kind in REQUIRED_FIELDS.items():
         if key not in job or not isinstance(job[key], kind):
             raise Refused(f"job.json: {key} missing or wrong type")

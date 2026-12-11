@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -30,6 +31,62 @@ def _repo() -> Path:
 
 REPO = _repo()
 ENGINE = REPO / "latveria"
+LOCK_TIMEOUT = float(os.environ.get("LATVERIA_LOCK_TIMEOUT", "300"))
+
+
+def safe_name(value, what: str = "name") -> str:
+    """One plain path component: no separators, no dot-dot, no drive/ADS colon."""
+    text = str(value)
+    if not text or text in (".", "..") or any(ch in text for ch in ("/", "\\", ":", "\0")):
+        raise Refused(f"invalid {what}: {value!r}")
+    return text
+
+
+def lock_handle(handle, timeout: float | None = None) -> None:
+    """Exclusive lock with a bounded wait (msvcrt on Windows, flock elsewhere)."""
+    timeout = LOCK_TIMEOUT if timeout is None else float(timeout)
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.2)
+
+
+def unlock_handle(handle) -> None:
+    if os.name == "nt":
+        import msvcrt
+
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+def retry_call(fn, attempts: int = 1, backoff: float = 0.0):
+    """Call fn(), retrying up to `attempts` times with backoff; re-raise the last error."""
+    attempts = max(1, int(attempts))
+    for attempt in range(1, attempts + 1):
+        try:
+            return fn()
+        except Exception:
+            if attempt >= attempts:
+                raise
+            if backoff:
+                time.sleep(float(backoff))
 
 
 def now() -> str:
@@ -37,7 +94,8 @@ def now() -> str:
 
 
 def load_config() -> dict:
-    return json.loads((ENGINE / "config.json").read_text(encoding="utf-8"))
+    # utf-8-sig tolerates a BOM (common when edited on Windows) and plain UTF-8.
+    return json.loads((ENGINE / "config.json").read_text(encoding="utf-8-sig"))
 
 
 def run(cmd, cwd=None, check=True, env=None):
@@ -68,14 +126,17 @@ def die(prefix: str, msg: str):
     sys.exit(1)
 
 
-def state_root(config: dict) -> Path:
+def state_root(config: dict, create: bool = True) -> Path:
     """Where runtime job state lives (ADR-0002).
 
     Order: explicit override -> repo-local `.latveria/jobs` -> `PLUGIN_DATA/jobs`
     fallback when the repo location is not writable (read-only plugin installs).
+    With create=False it only resolves the path (read-only commands).
     """
     configured = os.environ.get("LATVERIA_STATE_ROOT") or config.get("state_root")
     candidate = Path(configured) if configured else REPO / ".latveria" / "jobs"
+    if not create:
+        return candidate
     try:
         candidate.mkdir(parents=True, exist_ok=True)
         probe = candidate / ".write-probe"
@@ -91,6 +152,21 @@ def state_root(config: dict) -> Path:
         raise
 
 
+def data_root(config: dict, state: Path | None = None) -> Path:
+    """Where shared Latveria data lives: the board, swarm campaigns, reports.
+
+    Jobs live in the state root (ADR-0002), by default `<repo>/.latveria/jobs/`.
+    Shared data lives beside them in `<repo>/.latveria/`. An explicit
+    LATVERIA_DATA_ROOT or config.json `data_root` wins; when the state root is
+    not a `jobs` directory (an override), it is the data root itself.
+    """
+    configured = os.environ.get("LATVERIA_DATA_ROOT") or config.get("data_root")
+    if configured:
+        return Path(configured)
+    resolved = Path(state) if state is not None else state_root(config)
+    return resolved.parent if resolved.name == "jobs" else resolved
+
+
 def atomic_write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
@@ -103,38 +179,23 @@ def atomic_write_json(path: Path, data) -> None:
 
 
 class JobLock:
-    """Cross-platform exclusive file lock (msvcrt on Windows, fcntl elsewhere)."""
+    """Cross-platform exclusive file lock with a bounded wait."""
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, timeout: float | None = None):
         self.path = path
+        self.timeout = timeout
         self.fh = None
 
     def __enter__(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.fh = open(self.path, "a+", encoding="utf-8")
-        if os.name == "nt":
-            import msvcrt
-
-            self.fh.seek(0)
-            msvcrt.locking(self.fh.fileno(), msvcrt.LK_LOCK, 1)
-        else:
-            import fcntl
-
-            fcntl.flock(self.fh.fileno(), fcntl.LOCK_EX)
+        lock_handle(self.fh, self.timeout)
         return self
 
     def __exit__(self, *exc):
         if not self.fh:
             return False
-        if os.name == "nt":
-            import msvcrt
-
-            self.fh.seek(0)
-            msvcrt.locking(self.fh.fileno(), msvcrt.LK_UNLCK, 1)
-        else:
-            import fcntl
-
-            fcntl.flock(self.fh.fileno(), fcntl.LOCK_UN)
+        unlock_handle(self.fh)
         self.fh.close()
         self.fh = None
         return False

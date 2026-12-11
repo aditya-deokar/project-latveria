@@ -145,8 +145,26 @@ Roster and tiers are canonical in `plan/rebrand-map.md` §3:
 - **Surfaces differ in enforcement:** Antigravity allowlists tools per agent, plus
   fail-open lifecycle hooks; OpenCode permission rules can hard-block tool calls
   (Phase 07). In both cases the engine gate is authoritative.
+- **Policy, not boundary:** agents inherit the host's `git`/`gh` credentials
+  and run commands on the host. "Push only your branch" and "never merge" are
+  agent instructions enforced by the engine's merge path, not by the
+  credentials themselves. Least privilege (scoped credentials or a sandbox
+  with none) is required before open-ended swarm work.
+- **Prompt injection is contained, not eliminated:** issue text, board
+  entries and logs are quoted as data and can never change policy or state,
+  but a model can still be persuaded to act. Impact is limited by tool
+  permissions, isolation and keeping secrets out of the agent environment.
+- **The gate executes branch code:** checks run in the job worktree, so a
+  branch's tests run as the user. Protected paths fail the verdict (and are
+  checked before the checks run), but the code may already have executed.
+  Untrusted repositories should use hardened mode.
 - **Fail safe:** uncertainty, risk, or missing permission escalates to
   `latveria:needs-human`.
+- **Hardened mode (opt-in):** `latveria/bin/sandbox.py` runs a command in a
+  container with no credentials, no host network by default, a read-only
+  worktree mount, a scratch workspace, dropped capabilities and resource
+  limits. The engine stays on the host and remains the only state writer and
+  merger; the sandbox is an execution surface, not an authority.
 
 ## 8. Distribution
 

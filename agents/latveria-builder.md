@@ -47,6 +47,15 @@ When your prompt names a variant (`v1`, `v2`, ...) and a lane (`tools`,
 - The engine selects one winner and cherry-picks it onto the job branch. If you
   lose, your branch is pruned; what you learned belongs on the board.
 
+Your lane is your angle, not a different quality bar:
+
+| Lane | Focus |
+| :--- | :--- |
+| `tools` | The tools you call: command output, error messages, hangs, truncation, edits that fail on whitespace. Make every result short, exact and useful. |
+| `context` | What you read: the spec, logs, board digest, repeated file reads. Cut what the next step does not need. |
+| `prompt` | How the work is presented: spec wording, acceptance criteria, the task contract. Shorter is better if it works as well. |
+| `failures` | Start from a real failure: the latest gate or review log. Fix the kind of failure, never one symptom. |
+
 ## Read first
 
 1. `AGENTS.md` in the worktree: the canonical repository instructions. Follow

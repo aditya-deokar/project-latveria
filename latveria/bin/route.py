@@ -20,7 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from _lib import ENGINE, Refused, die, load_config, state_root  # noqa: E402
+from _lib import ENGINE, Refused, die, load_config, safe_name, state_root  # noqa: E402
 from latveria.core.policy import route_reviewers  # noqa: E402
 
 CONFIG = load_config()
@@ -30,7 +30,7 @@ STATE = state_root(CONFIG)
 def resolve_job_id(arg: str) -> str:
     """Accept a job id or an issue number."""
     if not arg.isdigit():
-        return arg
+        return safe_name(arg, "job id")
     if STATE.exists():
         for path in sorted(STATE.iterdir()):
             manifest = path / "job.json"

@@ -129,13 +129,14 @@ export default Plugin.define({
 
       const jobCommands = new Set([
         "queue", "create", "start", "advance", "resume", "merge", "feedback",
-        "reject", "sync", "summary", "status", "recover", "cleanup",
+        "reject", "sync", "summary", "status", "recover", "cleanup", "cost",
+        "board", "variants", "swarm",
       ])
 
       editor.add({
         name: "job",
         description:
-          "Run a Latveria engine command. `args` are passed to job.py (queue, create, start, advance, resume, merge, feedback, reject, sync, summary, status, recover, cleanup); `stdin` feeds commands that read input (feedback, reject).",
+          "Run a Latveria engine command. `args` are passed to job.py (queue, create, start, advance, resume, merge, feedback, reject, sync, summary, status, recover, cleanup, cost, board, variants, swarm); `stdin` feeds commands that read input (feedback, reject, board post).",
         input: {
           type: "object",
           properties: {
@@ -167,20 +168,22 @@ export default Plugin.define({
       editor.add({
         name: "gate",
         description:
-          "Run the deterministic Latveria gate for a job (checks + protected paths + clean worktree). Set merge=true after syncing with the base branch.",
+          "Run the deterministic Latveria gate for a job (checks + protected paths + clean worktree). Set merge=true after syncing with the base branch, or variant=<id> for a swarm variant's side worktree.",
         input: {
           type: "object",
           properties: {
             job: { type: "string", description: "Job id or issue number" },
             merge: { type: "boolean", description: "Run the post-sync merge gate" },
+            variant: { type: "string", description: "Variant id (v1, v2, ...) to gate" },
           },
           required: ["job"],
           additionalProperties: false,
         },
         options: { namespace: "latveria", codemode: true },
         execute: async (input) => {
-          const { job, merge } = input as { job: string; merge?: boolean }
-          const res = await runEngine(bridge, "gate.py", [job, ...(merge ? ["--merge"] : [])])
+          const { job, merge, variant } = input as { job: string; merge?: boolean; variant?: string }
+          const args = [job, ...(merge ? ["--merge"] : []), ...(variant ? ["--variant", variant] : [])]
+          const res = await runEngine(bridge, "gate.py", args)
           return {
             content: res.code === 0
               ? res.stdout

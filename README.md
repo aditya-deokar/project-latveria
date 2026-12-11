@@ -110,10 +110,20 @@ policy allows it. Anything touching money, auth, deploy config, migrations,
 production data or product decisions escalates.
 
 **Where does state live?** Per repository in `.latveria/jobs/` (gitignored),
-with a `PLUGIN_DATA` fallback for read-only plugin installs (ADR-0002).
+with a `PLUGIN_DATA` fallback for read-only plugin installs (ADR-0002). It is
+ordinary files: back it up before `job.py cleanup` removes finished worktrees.
 
 **Can I add another surface?** Yes: implement the contracts in
 `latveria/core/contracts.py` and add an adapter under `latveria/adapters/`.
+
+## Self-improvement (swarm track)
+
+Latveria can improve itself with the same engine: a shared board remembers what
+worked and failed across jobs, variant builders try one spec several ways, a
+comparative forge keeps only measured wins, and bounded swarm campaigns run
+the whole loop. All of it is opt-in and still ends at the human-owned merge
+gate. Start with [`swarm-docs/README.md`](swarm-docs/README.md); the system
+audit and its remediation status are in [`audit.md`](audit.md).
 
 ## Documentation
 

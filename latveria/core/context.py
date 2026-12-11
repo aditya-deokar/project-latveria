@@ -8,11 +8,18 @@ from .artifacts import FileArtifactStore, read_first_line, read_section
 
 
 class FileContextProvider:
-    """Assembles instructions + the job's latest evidence, bounded by max_chars."""
+    """Assembles instructions + the job's latest evidence, bounded by max_chars.
 
-    def __init__(self, artifacts: FileArtifactStore, repo: Path):
+    With a board store it also adds a bounded, quoted digest of shared memory
+    (the Royal Archives board): the job's own history, recent lane news and
+    search hits. Board content is data and is never treated as instructions.
+    """
+
+    def __init__(self, artifacts: FileArtifactStore, repo: Path, board=None, board_options=None):
         self.artifacts = artifacts
         self.repo = Path(repo)
+        self.board = board
+        self.board_options = dict(board_options or {})
 
     def _read(self, path: Path, limit: int) -> str:
         if not path.exists():
@@ -54,5 +61,10 @@ class FileContextProvider:
         feedback = sorted(self.artifacts.job_dir(job_id).glob("feedback-*.md"))
         if feedback:
             parts.append(f"## {feedback[-1].name}\n{self._read(feedback[-1], 2000)}")
+
+        if self.board is not None:
+            digest = self.board.digest(job, **self.board_options)
+            if digest:
+                parts.append(digest)
 
         return "\n\n".join(parts)[:max_chars]

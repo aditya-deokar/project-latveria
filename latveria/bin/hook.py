@@ -42,7 +42,7 @@ def main() -> int:
         return 0
 
     config = load_config()
-    state = state_root(config).resolve()
+    state = state_root(config, create=False).resolve()
     targets = [
         ENGINE / "config.json",
         ENGINE / "checks.sh",

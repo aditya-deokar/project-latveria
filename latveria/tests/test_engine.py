@@ -28,7 +28,7 @@ class EngineTestCase(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix="latveria-test-"))
         self.repo = self.tmp / "repo"
         (self.repo / "latveria" / "bin").mkdir(parents=True)
-        for name in ("job.py", "gate.py", "route.py", "_lib.py"):
+        for name in ("job.py", "gate.py", "route.py", "_lib.py", "sandbox.py"):
             shutil.copy(BIN / name, self.repo / "latveria" / "bin" / name)
         shutil.copy(ROOT / "latveria" / "__init__.py", self.repo / "latveria" / "__init__.py")
         for package in ("core", "adapters"):
@@ -125,6 +125,43 @@ class EngineTestCase(unittest.TestCase):
             encoding="utf-8",
         )
         self.assertEqual(self.engine("advance", "1", "gate").returncode, 0)
+
+    def job_in_build(self):
+        """Drive a job into the build stage of round 1, with its worktree."""
+        self.engine("create", "1")
+        self.write_intake()
+        self.engine("sync", "1")
+        self.assertEqual(self.route("1").returncode, 0)
+        self.assertEqual(self.engine("advance", "1", "spec").returncode, 0)
+        (self.job_dir() / "spec.md").write_text("# Spec\n", encoding="utf-8")
+        self.assertEqual(self.engine("advance", "1", "build").returncode, 0)
+
+    def swarm_on(self, max_variants=3, pick="gate"):
+        path = self.repo / "latveria" / "config.json"
+        config = json.loads(path.read_text(encoding="utf-8"))
+        config["swarm"] = {
+            **config.get("swarm", {}),
+            "enabled": True, "max_variants": max_variants, "pick": pick,
+        }
+        path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+
+    def set_config(self, **values):
+        path = self.repo / "latveria" / "config.json"
+        config = json.loads(path.read_text(encoding="utf-8"))
+        config.update(values)
+        path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+
+    def variant_ready(self, variant, name=None):
+        """Commit a distinct change in a variant's worktree and gate it."""
+        wt = Path(variant["worktree"])
+        (wt / (name or f"{variant['id']}.txt")).write_text(variant["id"], encoding="utf-8")
+        run_git(wt, "add", "-A")
+        run_git(wt, "commit", "-m", variant["id"])
+        vdir = self.job_dir() / "round-1" / "variants" / variant["id"]
+        vdir.mkdir(parents=True, exist_ok=True)
+        (vdir / "build.md").write_text("STATUS: READY\n\n## Summary\n- variant\n", encoding="utf-8")
+        res = self.gate("1", "--variant", variant["id"])
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
     # -- tests ------------------------------------------------------------
 
@@ -271,6 +308,21 @@ class EngineTestCase(unittest.TestCase):
         self.assertEqual(self.job()["stage"], "build")
         self.assertEqual(self.job()["round"], 1)
 
+    def test_malformed_job_refuses_cleanly(self):
+        self.engine("create", "1")
+        (self.job_dir() / "job.json").write_text("{}\n", encoding="utf-8")
+        res = self.engine("status", "--json")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("missing or wrong type", res.stderr)
+        self.assertNotIn("Traceback", res.stderr)
+
+    def test_config_with_bom_loads(self):
+        cfg = self.repo / "latveria" / "config.json"
+        data = json.loads(cfg.read_text(encoding="utf-8-sig"))
+        cfg.write_bytes(b"\xef\xbb\xbf" + json.dumps(data).encode("utf-8"))
+        res = self.engine("queue")
+        self.assertEqual(res.returncode, 0, res.stderr)
+
     def test_status_json(self):
         self.engine("create", "1")
         res = self.engine("status", "--json")
@@ -296,6 +348,555 @@ class EngineTestCase(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(self.job()["stage"], "build")
         self.assertEqual(self.job()["round"], 2)
+
+    # -- Royal Archives board ---------------------------------------------
+
+    def board_file(self, channel):
+        return self.repo / ".latveria" / "board" / f"{channel}.jsonl"
+
+    def test_board_cli_post_read_search(self):
+        self.engine("create", "1")
+        res = self.engine("board", "post", "build", "--job", "001-dry-run-issue-1",
+                          "--author", "builder-001", stdin="tried X; it failed")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("b-000001", res.stdout)
+        self.assertIn("tried X; it failed", self.engine("board", "read", "build").stdout)
+        self.assertIn("b-000001", self.engine("board", "search", "failed").stdout)
+        self.assertIn("b-000001", self.engine("board", "search", "failed", "--channel", "build").stdout)
+
+    def test_board_compact_cli(self):
+        self.engine("create", "1")
+        for i in range(3):
+            res = self.engine("board", "post", "general", "--author", f"a{i}", stdin=f"note {i}")
+            self.assertEqual(res.returncode, 0, res.stderr)
+        res = self.engine("board", "compact", "--keep", "1")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("archived 2 entries", res.stdout)
+        read = self.engine("board", "read", "general")
+        self.assertIn("note 2", read.stdout)
+        self.assertNotIn("note 0", read.stdout)
+
+    def test_board_post_refuses_engine_kind(self):
+        self.engine("create", "1")
+        res = self.engine("board", "post", "build", "--kind", "engine", stdin="pretend")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("reserved", res.stderr)
+
+    def test_board_records_gate_failure_and_feeds_context(self):
+        self.build_ready()
+        wt = Path(self.job()["worktree"])
+        (wt / "latveria" / "checks.py").write_text("import sys\nsys.exit(0)  # weakened\n", encoding="utf-8")
+        run_git(wt, "add", "-A")
+        run_git(wt, "commit", "-m", "weaken checks")
+        self.assertEqual(self.gate("1").returncode, 1)
+        self.assertEqual(self.engine("advance", "1", "build").returncode, 0)
+        self.assertIn("gate FAIL", self.board_file("gate").read_text(encoding="utf-8"))
+        context = self.engine("context", "1")
+        self.assertEqual(context.returncode, 0, context.stderr)
+        self.assertIn("Royal Archives", context.stdout)
+        self.assertIn("protected paths", context.stdout.lower())
+
+    def test_board_records_merge(self):
+        self.build_ready()
+        self.assertEqual(self.gate("1").returncode, 0)
+        self.assertEqual(self.engine("advance", "1", "review").returncode, 0)
+        (self.job_dir() / "round-1" / "review-code.md").write_text("VERDICT: PASS\n", encoding="utf-8")
+        self.assertEqual(self.engine("advance", "1", "approve").returncode, 0)
+        (self.job_dir() / "decision.md").write_text("APPROVE\n\n## Summary\n- ok\n", encoding="utf-8")
+        self.assertEqual(self.engine("merge", "1").returncode, 0)
+        self.assertIn("merged PR #1", self.board_file("general").read_text(encoding="utf-8"))
+
+    def test_board_survives_recovery(self):
+        self.engine("create", "1")
+        self.assertEqual(
+            self.engine("board", "post", "general", "--author", "agent", stdin="lesson before the crash").returncode,
+            0,
+        )
+        self.write_intake()
+        self.engine("sync", "1")
+        self.route("1")
+        self.engine("advance", "1", "spec")
+        (self.job_dir() / "spec.md").write_text("# Spec\n", encoding="utf-8")
+        # Simulate a crash: the WAL holds the next transition, job.json does not.
+        with (self.job_dir() / "events.jsonl").open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"kind": "transition", "from": "spec", "to": "build"}) + "\n")
+        self.assertEqual(self.engine("recover", "--apply").returncode, 0)
+        self.assertEqual(self.job()["stage"], "build")
+        self.assertIn("lesson before the crash", self.engine("board", "read", "general").stdout)
+
+    # -- Variant Doombots ---------------------------------------------------
+
+    def test_variants_refuse_without_swarm_config(self):
+        self.job_in_build()
+        res = self.engine("variants", "start", "1", "tools", "context")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("swarm.enabled", res.stderr)
+
+    def test_variants_refuse_bad_lane_lists(self):
+        self.job_in_build()
+        self.swarm_on(max_variants=3)
+        res = self.engine("variants", "start", "1", "tools")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("at least two lanes", res.stderr)
+        res = self.engine("variants", "start", "1", "tools", "tools")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("must differ", res.stderr)
+        res = self.engine("variants", "start", "1", "tools", "nope")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("unknown lane", res.stderr)
+        res = self.engine("variants", "start", "1", "tools", "context", "prompt", "failures")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("max_variants", res.stderr)
+
+    def test_variant_lifecycle_promotes_winner_and_prunes_losers(self):
+        self.job_in_build()
+        self.swarm_on(max_variants=3)
+        res = self.engine("variants", "start", "1", "tools", "context", "prompt")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        variants = self.job()["variants"]
+        self.assertEqual([v["id"] for v in variants], ["v1", "v2", "v3"])
+        for variant, name in zip(variants, ("one.txt", "two.txt", "three.txt")):
+            self.variant_ready(variant, name)
+        for variant in variants:
+            self.assertTrue((self.job_dir() / "round-1" / "variants" / variant["id"] / "checks.md").exists())
+
+        res = self.engine("variants", "select", "1")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertTrue((self.job_dir() / "round-1" / "variants.md").exists())
+        winner = self.job()["variant_winner"]
+        self.assertEqual(winner, "v1")  # equal gates and diffs: the id breaks the tie
+
+        res = self.engine("variants", "promote", "1")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        job = self.job()
+        self.assertEqual(job["variant_winner"], "v1")
+        for loser in (v for v in job["variants"] if v["id"] != winner):
+            self.assertFalse(Path(loser["worktree"]).exists())
+            branches = run_git(self.repo, "branch", "--list", "latveria/*").stdout
+            self.assertNotIn(f"-{loser['id']}", branches)
+        self.assertTrue((Path(job["worktree"]) / "one.txt").exists())
+        self.assertFalse((Path(job["worktree"]) / "two.txt").exists())
+        self.assertFalse((Path(job["worktree"]) / "three.txt").exists())
+        self.assertEqual(self.gate("1").returncode, 0)
+        self.assertEqual(self.engine("advance", "1", "gate").returncode, 0)
+        self.assertEqual(self.engine("advance", "1", "review").returncode, 0)
+
+    def test_variant_approver_mode_leaves_the_winner_open(self):
+        self.job_in_build()
+        self.swarm_on(max_variants=2, pick="approver")
+        self.assertEqual(self.engine("variants", "start", "1", "tools", "context").returncode, 0)
+        for variant in self.job()["variants"]:
+            self.variant_ready(variant)
+        self.assertEqual(self.engine("variants", "select", "1").returncode, 0)
+        self.assertIsNone(self.job()["variant_winner"])
+        self.assertIn("approver decides", (self.job_dir() / "round-1" / "variants.md").read_text(encoding="utf-8"))
+        res = self.engine("variants", "promote", "1")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("no variant selected", res.stderr)
+        res = self.engine("variants", "promote", "1", "v2")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.job()["variant_winner"], "v2")
+
+    def test_variant_select_requires_gate_evidence(self):
+        self.job_in_build()
+        self.swarm_on(max_variants=2)
+        self.assertEqual(self.engine("variants", "start", "1", "tools", "context").returncode, 0)
+        res = self.engine("variants", "select", "1")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("no gate evidence", res.stderr)
+
+    # -- Swarm campaigns ----------------------------------------------------
+
+    def campaign(self, cid="c-001"):
+        return json.loads((self.repo / ".latveria" / "swarm" / cid / "campaign.json").read_text(encoding="utf-8"))
+
+    def test_swarm_campaign_lifecycle(self):
+        mission = self.repo / "mission.md"
+        mission.write_text("# Mission: fix the auth failures\n- Budget: $10\n", encoding="utf-8")
+        res = self.engine("swarm", "start", str(mission), "--budget", "10", "--rounds", "3",
+                          "--lanes", "failures,steward")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("c-001", res.stdout)
+        campaign = self.campaign()
+        self.assertEqual(campaign["status"], "running")
+        self.assertEqual(campaign["round"], 1)
+        self.assertEqual(campaign["lanes"], ["failures", "steward"])
+        self.assertTrue((self.repo / ".latveria" / "swarm" / "c-001" / "mission.md").exists())
+        self.assertIn("campaign started", (self.repo / ".latveria" / "board" / "swarm.jsonl").read_text(encoding="utf-8"))
+
+        self.engine("create", "1")
+        res = self.engine("swarm", "add", "c-001", "1", "failures", "read the round-1 gate log")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.campaign()["candidates"][0]["status"], "open")
+
+        job = self.job()
+        job["stage"] = "merged"
+        (self.job_dir() / "job.json").write_text(json.dumps(job), encoding="utf-8")
+        self.assertEqual(self.engine("swarm", "sync", "c-001").returncode, 0)
+        self.assertEqual(self.campaign()["candidates"][0]["status"], "merged")
+
+        status = self.engine("swarm", "status", "c-001", "--json")
+        self.assertEqual(status.returncode, 0, status.stderr)
+        self.assertEqual(json.loads(status.stdout)[0]["by_status"]["merged"], 1)
+
+        report = self.engine("swarm", "report", "c-001")
+        self.assertEqual(report.returncode, 0, report.stderr)
+        text = (self.repo / ".latveria" / "swarm" / "c-001" / "report.md").read_text(encoding="utf-8")
+        self.assertIn("Campaign c-001", text)
+        self.assertIn("Merged: 1", text)
+
+        self.assertEqual(self.engine("swarm", "stop", "c-001").returncode, 0)
+        self.assertEqual(self.campaign()["status"], "stopped")
+
+    def test_swarm_limits_are_enforced(self):
+        mission = self.repo / "mission.md"
+        mission.write_text("# Mission: bounded\n", encoding="utf-8")
+        self.assertEqual(self.engine("swarm", "start", str(mission), "--rounds", "2", "--budget", "0.5").returncode, 0)
+        self.assertEqual(self.engine("swarm", "round", "c-001").returncode, 0)
+        res = self.engine("swarm", "round", "c-001")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("used all", res.stderr)
+
+        self.engine("create", "1")
+        self.assertEqual(self.engine("swarm", "add", "c-001", "1", "failures", "lead one").returncode, 0)
+        job = self.job()
+        job["cost_usd"] = 1.0
+        (self.job_dir() / "job.json").write_text(json.dumps(job), encoding="utf-8")
+        self.assertEqual(self.engine("swarm", "sync", "c-001").returncode, 0)
+        self.engine("create", "2")
+        res = self.engine("swarm", "add", "c-001", "2", "failures", "lead two")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("budget exhausted", res.stderr)
+
+        self.assertEqual(self.engine("swarm", "pause", "c-001").returncode, 0)
+        res = self.engine("swarm", "add", "c-001", "2", "failures", "lead two")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("paused", res.stderr)
+
+        self.assertEqual(self.engine("swarm", "stop", "c-001").returncode, 0)
+        res = self.engine("swarm", "resume", "c-001")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("not allowed", res.stderr)
+
+    def test_swarm_finishes_when_settled_and_limited(self):
+        mission = self.repo / "mission.md"
+        mission.write_text("# Mission: one round\n", encoding="utf-8")
+        self.assertEqual(self.engine("swarm", "start", str(mission), "--rounds", "1").returncode, 0)
+        self.engine("create", "1")
+        self.assertEqual(self.engine("swarm", "add", "c-001", "1", "failures", "lead").returncode, 0)
+        job = self.job()
+        job["stage"] = "merged"
+        (self.job_dir() / "job.json").write_text(json.dumps(job), encoding="utf-8")
+        self.assertEqual(self.engine("swarm", "sync", "c-001").returncode, 0)
+        campaign = self.campaign()
+        self.assertEqual(campaign["status"], "done")
+        self.assertIsNotNone(campaign["ended"])
+        res = self.engine("swarm", "pause", "c-001")
+        self.assertNotEqual(res.returncode, 0)
+
+    # -- hardened mode ------------------------------------------------------
+
+    def test_sandbox_dry_run_has_no_credentials(self):
+        self.job_in_build()
+        res = self._run("sandbox.py", "1", "--dry-run", "--env", "PATH", "--", "python", "-c", "print(1)")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        argv = json.loads(res.stdout)
+        self.assertEqual(argv[argv.index("--network") + 1], "none")
+        self.assertIn(f"{self.repo / '.worktrees' / '001-dry-run-issue-1'}:/repo:ro", argv)
+        self.assertTrue(any(arg.endswith(":/workspace:rw") for arg in argv))
+        self.assertIn("PATH", argv)
+        self.assertNotIn("GH_TOKEN", argv)
+        self.assertNotIn("--privileged", argv)
+
+    def test_sandbox_refuses_credential_env(self):
+        self.job_in_build()
+        res = self._run("sandbox.py", "1", "--dry-run", "--env", "GH_TOKEN", "--", "python", "-c", "print(1)")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("looks like a credential", res.stderr)
+        res = self._run("sandbox.py", "1", "--dry-run", "--env", "GH_TOKEN", "--allow-secret", "GH_TOKEN",
+                        "--", "python", "-c", "print(1)")
+        self.assertEqual(res.returncode, 0, res.stderr)
+
+    # -- batch 1: hardening and measurement fixes ---------------------------
+
+    def test_gate_does_not_run_checks_on_protected_changes(self):
+        marker = self.repo / "ran.txt"
+        (self.repo / "latveria" / "marker.py").write_text(
+            f"from pathlib import Path\nPath({str(marker)!r}).write_text('ran')\n", encoding="utf-8")
+        run_git(self.repo, "add", "latveria/marker.py")
+        run_git(self.repo, "commit", "-m", "marker")
+        self.build_ready()
+        self.set_config(checks_argv=[sys.executable, "latveria/marker.py"])
+        wt = Path(self.job()["worktree"])
+        (wt / "latveria" / "checks.py").write_text("import sys\nsys.exit(0)  # weakened\n", encoding="utf-8")
+        run_git(wt, "add", "-A")
+        run_git(wt, "commit", "-m", "weaken checks")
+        res = self.gate("1")
+        self.assertEqual(res.returncode, 1)
+        self.assertFalse(marker.exists())
+        self.assertIn("checks not run", (self.job_dir() / "round-1" / "checks.md").read_text(encoding="utf-8"))
+
+    def test_gate_detects_checks_changing_the_worktree(self):
+        (self.repo / "latveria" / "toucher.py").write_text(
+            "from pathlib import Path\nPath('touched.txt').write_text('x')\n", encoding="utf-8")
+        run_git(self.repo, "add", "latveria/toucher.py")
+        run_git(self.repo, "commit", "-m", "toucher")
+        self.build_ready()
+        self.set_config(checks_argv=[sys.executable, "latveria/toucher.py"])
+        res = self.gate("1")
+        self.assertEqual(res.returncode, 1)
+        text = (self.job_dir() / "round-1" / "checks.md").read_text(encoding="utf-8")
+        self.assertIn("the checks changed the worktree", text)
+
+    def test_two_creates_make_one_job(self):
+        procs = [
+            subprocess.Popen(
+                [sys.executable, str(self.repo / "latveria" / "bin" / "job.py"), "create", "1"],
+                cwd=self.repo, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            for _ in range(2)
+        ]
+        results = [p.communicate() for p in procs]
+        self.assertEqual(sorted(p.returncode for p in procs), [0, 1], results)
+        jobs = [p for p in (self.repo / ".latveria" / "jobs").iterdir() if (p / "job.json").exists()]
+        self.assertEqual(len(jobs), 1)
+
+    def test_recovery_escalates_dangling_intent(self):
+        d = self.repo / ".latveria" / "jobs" / "900-intent"
+        d.mkdir(parents=True)
+        job = {
+            "id": "900-intent", "issue": 900, "title": "intent", "branch": "latveria/900-intent",
+            "worktree": str(self.repo / ".worktrees" / "900-intent"), "stage": "approve",
+            "round": 1, "round_limit": 3, "reviews": {}, "started": "2026-12-01T10:00:00Z",
+            "ended": None, "pr": None, "intake": None, "agents": None, "gate": None, "cost_usd": 0.0,
+        }
+        (d / "job.json").write_text(json.dumps(job), encoding="utf-8")
+        (d / "events.jsonl").write_text(
+            json.dumps({"kind": "transition", "from": "review", "to": "approve"}) + "\n"
+            + json.dumps({"kind": "transition_intent", "from": "approve", "to": "merging"}) + "\n",
+            encoding="utf-8",
+        )
+        dry = self.engine("recover")
+        self.assertIn("started but never finished", dry.stdout)
+        applied = self.engine("recover", "--apply")
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        self.assertEqual(json.loads((d / "job.json").read_text(encoding="utf-8"))["stage"], "needs-human")
+
+    def test_recovery_ignores_aborted_intent(self):
+        self.job_in_build()
+        with (self.job_dir() / "events.jsonl").open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"kind": "transition_intent", "from": "build", "to": "gate"}) + "\n")
+            handle.write(json.dumps({"kind": "transition_aborted", "from": "build", "to": "gate"}) + "\n")
+        dry = self.engine("recover")
+        self.assertNotIn("started but never finished", dry.stdout)
+        self.assertEqual(self.job()["stage"], "build")
+
+    def test_transitions_are_journaled_as_intent_then_outcome(self):
+        self.engine("create", "1")
+        self.write_intake()
+        self.engine("sync", "1")
+        self.route("1")
+        self.assertEqual(self.engine("advance", "1", "spec").returncode, 0)
+        kinds = [json.loads(line)["kind"] for line in
+                 (self.job_dir() / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(kinds[-2:], ["transition_intent", "transition"])
+
+    def test_cost_command_adds_priced_usage(self):
+        self.engine("create", "1")
+        res = self.engine("cost", "1", "gpt-test", "1", "1")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("cost tracking is off", res.stderr)
+        self.set_config(cost_tracking=True, prices_usd_per_mtok={"gpt-test": [1.0, 2.0]})
+        res = self.engine("cost", "1", "gpt-test", "1000000", "500000")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertAlmostEqual(self.job()["cost_usd"], 2.0)
+        self.assertIn("$2.00", self.engine("summary").stdout)
+        res = self.engine("cost", "1", "unknown-model", "1", "1")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("no price", res.stderr)
+
+    def test_job_id_path_traversal_is_refused(self):
+        res = self.engine("advance", "../escape", "spec")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("invalid job id", res.stderr)
+
+    # -- batch 2: swarm depth, retention and the gh plumbing ----------------
+
+    def test_variant_evidence_survives_a_round_advance(self):
+        self.job_in_build()
+        self.swarm_on(max_variants=2)
+        self.assertEqual(self.engine("variants", "start", "1", "tools", "context").returncode, 0)
+        for variant in self.job()["variants"]:
+            self.variant_ready(variant)
+        job = self.job()
+        job["round"] = 2
+        (self.job_dir() / "job.json").write_text(json.dumps(job), encoding="utf-8")
+        res = self.engine("variants", "select", "1")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        res = self.engine("variants", "promote", "1")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.job()["variant_winner"], "v1")
+
+    def test_variants_refuse_a_dirty_job_worktree(self):
+        self.job_in_build()
+        self.swarm_on(max_variants=2)
+        wt = Path(self.job()["worktree"])
+        (wt / "dirty.txt").write_text("x", encoding="utf-8")
+        res = self.engine("variants", "start", "1", "tools", "context")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("uncommitted changes", res.stderr)
+
+    def test_variants_clean_removes_workspaces(self):
+        self.job_in_build()
+        self.swarm_on(max_variants=2)
+        self.assertEqual(self.engine("variants", "start", "1", "tools", "context").returncode, 0)
+        worktrees = [Path(v["worktree"]) for v in self.job()["variants"]]
+        res = self.engine("variants", "clean", "1")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.job()["variants"], [])
+        for path in worktrees:
+            self.assertFalse(path.exists())
+
+    def test_campaign_cost_survives_job_deletion(self):
+        mission = self.repo / "mission.md"
+        mission.write_text("# M\n", encoding="utf-8")
+        self.assertEqual(self.engine("swarm", "start", str(mission)).returncode, 0)
+        self.engine("create", "1")
+        self.assertEqual(self.engine("swarm", "add", "c-001", "1", "failures", "lead").returncode, 0)
+        job = self.job()
+        job["cost_usd"] = 2.5
+        (self.job_dir() / "job.json").write_text(json.dumps(job), encoding="utf-8")
+        self.assertEqual(self.engine("swarm", "sync", "c-001").returncode, 0)
+        self.assertEqual(self.campaign()["spent_usd"], 2.5)
+        shutil.rmtree(self.job_dir())
+        self.assertEqual(self.engine("swarm", "sync", "c-001").returncode, 0)
+        self.assertEqual(self.campaign()["spent_usd"], 2.5)
+
+    def test_corrupt_event_log_does_not_crash_recover(self):
+        self.job_in_build()
+        with (self.job_dir() / "events.jsonl").open("a", encoding="utf-8") as handle:
+            handle.write("{not json\n")
+        res = self.engine("recover")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertNotIn("Traceback", res.stderr)
+
+    def fake_gh(self, issue=None):
+        fake = self.repo / "fake_gh.py"
+        fake.write_text(FAKE_GH, encoding="utf-8")
+        log = self.repo / "gh.log"
+        env = {
+            **self.env,
+            "LATVERIA_GH": json.dumps([sys.executable, str(fake)]),
+            "FAKE_GH_LOG": str(log),
+        }
+        env.pop("LATVERIA_DRY_RUN", None)
+        if issue is not None:
+            fixture = self.repo / "issue.json"
+            fixture.write_text(json.dumps(issue), encoding="utf-8")
+            env["FAKE_GH_ISSUE"] = str(fixture)
+        return env, log
+
+    def run_in(self, env, *args, stdin=None):
+        return subprocess.run(
+            [sys.executable, str(self.repo / "latveria" / "bin" / "job.py"), *args],
+            cwd=self.repo, env=env, input=stdin, capture_output=True, text=True,
+        )
+
+    def test_gh_plumbing_with_a_fake(self):
+        env, log = self.fake_gh()
+        res = self.run_in(env, "create", "1")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.job("001-fake-issue")["title"], "Fake issue")
+        calls = log.read_text(encoding="utf-8")
+        self.assertIn("issue view 1", calls)
+        self.assertIn("api user", calls)
+        self.job_dir("001-fake-issue").joinpath("intake.md").write_text(
+            "DECISION: NEEDS-INFO\nRISK: low\nSURFACES: none\nRESCOPED: no\n\n## Summary\n- ask\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(self.run_in(env, "sync", "1").returncode, 0)
+        res = self.run_in(env, "advance", "1", "needs-info")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        calls = log.read_text(encoding="utf-8")
+        self.assertIn("issue comment 1", calls)
+        self.assertIn("issue edit 1 --add-label latveria:needs-info", calls)
+
+    def test_edited_issue_resumes_needs_info(self):
+        env, _ = self.fake_gh()
+        self.assertEqual(self.run_in(env, "create", "1").returncode, 0)
+        self.job_dir("001-fake-issue").joinpath("intake.md").write_text(
+            "DECISION: NEEDS-INFO\nRISK: low\nSURFACES: none\nRESCOPED: no\n\n## Summary\n- ask\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(self.run_in(env, "sync", "1").returncode, 0)
+        self.assertEqual(self.run_in(env, "advance", "1", "needs-info").returncode, 0)
+        run_git(self.repo, "remote", "add", "origin", "https://example.invalid/repo.git")
+        fixture = self.repo / "issue.json"
+        fixture.write_text(json.dumps({"body": "two"}), encoding="utf-8")
+        env["FAKE_GH_ISSUE"] = str(fixture)
+        res = self.run_in(env, "queue")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("resume", res.stdout)
+        self.assertIn("author replied", res.stdout)
+
+
+class LibTest(unittest.TestCase):
+    def test_retry_call_retries_then_succeeds(self):
+        sys.path.insert(0, str(BIN))
+        try:
+            from _lib import retry_call, state_root
+        finally:
+            sys.path.remove(str(BIN))
+        calls = []
+
+        def flaky():
+            calls.append(1)
+            if len(calls) < 3:
+                raise ValueError("boom")
+            return "ok"
+
+        self.assertEqual(retry_call(flaky, attempts=3, backoff=0), "ok")
+        self.assertEqual(len(calls), 3)
+
+        def always_fails():
+            raise ValueError("nope")
+
+        with self.assertRaises(ValueError):
+            retry_call(always_fails, attempts=2, backoff=0)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "nope"
+            self.assertEqual(state_root({"state_root": str(target)}, create=False), target)
+            self.assertFalse(target.exists())
+
+
+FAKE_GH = '''\
+import json, os, sys
+from pathlib import Path
+
+args = sys.argv[1:]
+log = os.environ.get("FAKE_GH_LOG")
+if log:
+    with open(log, "a", encoding="utf-8") as handle:
+        handle.write(" ".join(args) + "\\n")
+issue = {"number": 1, "title": "Fake issue", "body": "one", "author": {"login": "octocat"},
+         "labels": [{"name": "latveria"}], "state": "OPEN",
+         "url": "https://example.invalid/1", "comments": []}
+if os.environ.get("FAKE_GH_ISSUE"):
+    issue.update(json.loads(Path(os.environ["FAKE_GH_ISSUE"]).read_text(encoding="utf-8")))
+if args[:2] == ["issue", "view"]:
+    print(json.dumps(issue))
+elif args[:2] == ["issue", "list"]:
+    print(json.dumps([{"number": issue["number"], "title": issue["title"]}]))
+elif args[:2] == ["pr", "view"]:
+    print(json.dumps({"state": "OPEN", "isDraft": False}))
+elif args[:2] == ["pr", "list"]:
+    print("[]")
+elif args[:2] == ["api", "user"]:
+    print("octocat")
+else:
+    print("{}")
+'''
 
 
 if __name__ == "__main__":
