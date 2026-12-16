@@ -28,7 +28,7 @@ class EngineTestCase(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix="latveria-test-"))
         self.repo = self.tmp / "repo"
         (self.repo / "latveria" / "bin").mkdir(parents=True)
-        for name in ("job.py", "gate.py", "route.py", "_lib.py", "sandbox.py", "bench.py"):
+        for name in ("job.py", "gate.py", "route.py", "_lib.py", "sandbox.py", "bench.py", "forge.py"):
             shutil.copy(BIN / name, self.repo / "latveria" / "bin" / name)
         shutil.copy(ROOT / "latveria" / "__init__.py", self.repo / "latveria" / "__init__.py")
         for package in ("core", "adapters"):
@@ -84,7 +84,7 @@ class EngineTestCase(unittest.TestCase):
     def job_dir(self, job_id="001-dry-run-issue-1"):
         return self.repo / ".latveria" / "jobs" / job_id
 
-    def write_intake(self, decision="ACCEPT", risk="low", surfaces="none"):
+    def write_intake(self, decision="ACCEPT", risk="low", surfaces="none", job_id="001-dry-run-issue-1"):
         lines = [
             f"DECISION: {decision}",
             f"RISK: {risk}",
@@ -101,7 +101,7 @@ class EngineTestCase(unittest.TestCase):
             "Because the test needs it.",
             "",
         ]
-        (self.job_dir() / "intake.md").write_text("\n".join(lines), encoding="utf-8")
+        (self.job_dir(job_id) / "intake.md").write_text("\n".join(lines), encoding="utf-8")
 
     def build_ready(self):
         """Drive a job to the gate: accepted, routed, spec'd, committed, READY."""
@@ -162,6 +162,26 @@ class EngineTestCase(unittest.TestCase):
         (vdir / "build.md").write_text("STATUS: READY\n\n## Summary\n- variant\n", encoding="utf-8")
         res = self.gate("1", "--variant", variant["id"])
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+    def make_stuck_job(self, job_id, stage, worktree=True, intent=True):
+        """A valid job at `stage` with a (dangling) transition intent in its log."""
+        d = self.repo / ".latveria" / "jobs" / job_id
+        d.mkdir(parents=True)
+        wt = self.repo / ".worktrees" / job_id
+        if worktree:
+            wt.mkdir(parents=True)
+        job = {
+            "id": job_id, "issue": 900, "title": "stuck", "branch": f"latveria/{job_id}",
+            "worktree": str(wt), "stage": stage, "round": 1, "round_limit": 3,
+            "reviews": {}, "started": "2026-12-01T10:00:00Z", "ended": None, "pr": None,
+            "intake": None, "agents": None, "gate": None, "cost_usd": 0.0,
+        }
+        (d / "job.json").write_text(json.dumps(job), encoding="utf-8")
+        events = [{"kind": "transition", "from": "intake", "to": stage}]
+        if intent:
+            events.append({"kind": "transition_intent", "from": stage, "to": "gate"})
+        (d / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
+        return d
 
     # -- tests ------------------------------------------------------------
 
@@ -348,6 +368,30 @@ class EngineTestCase(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(self.job()["stage"], "build")
         self.assertEqual(self.job()["round"], 2)
+
+    def test_feedback_respects_the_concurrency_limit(self):
+        self.set_config(concurrency=1)
+        # Job 1 parks on a human.
+        self.engine("create", "1")
+        self.write_intake()
+        self.engine("sync", "1")
+        self.route("1")
+        self.engine("advance", "1", "spec")
+        (self.job_dir() / "spec.md").write_text("# Spec\n", encoding="utf-8")
+        self.engine("advance", "1", "build")
+        (self.job_dir() / "build.md").write_text("STATUS: BLOCKED\n\n## Blocked\nneed a call\n", encoding="utf-8")
+        self.assertEqual(self.engine("advance", "1", "needs-human").returncode, 0)
+        # Job 2 takes the only running slot.
+        self.engine("create", "2")
+        self.write_intake(job_id="002-dry-run-issue-2")
+        self.engine("sync", "2")
+        self.route("2")
+        self.engine("advance", "2", "spec")
+        (self.job_dir("002-dry-run-issue-2") / "spec.md").write_text("# Spec\n", encoding="utf-8")
+        self.assertEqual(self.engine("advance", "2", "build").returncode, 0)
+        res = self.engine("feedback", "1", stdin="please continue")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("concurrency 1 reached", res.stderr)
 
     # -- Royal Archives board ---------------------------------------------
 
@@ -578,6 +622,30 @@ class EngineTestCase(unittest.TestCase):
         self.assertNotEqual(res.returncode, 0)
         self.assertIn("not allowed", res.stderr)
 
+    def test_swarm_candidate_and_wall_clock_limits(self):
+        mission = self.repo / "mission.md"
+        mission.write_text("# Mission: bounded\n", encoding="utf-8")
+        self.assertEqual(self.engine("swarm", "start", str(mission), "--candidates", "1").returncode, 0)
+        self.engine("create", "1")
+        self.assertEqual(self.engine("swarm", "add", "c-001", "1", "failures", "lead one").returncode, 0)
+        self.engine("create", "2")
+        res = self.engine("swarm", "add", "c-001", "2", "failures", "lead two")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("candidate limit", res.stderr)
+
+        path = self.repo / ".latveria" / "swarm" / "c-001" / "campaign.json"
+        campaign = json.loads(path.read_text(encoding="utf-8"))
+        campaign["max_candidates"] = 20
+        campaign["max_wall_clock_h"] = 0.5
+        campaign["started"] = "2026-01-01T00:00:00Z"
+        path.write_text(json.dumps(campaign), encoding="utf-8")
+        res = self.engine("swarm", "add", "c-001", "2", "failures", "lead two")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("wall-clock", res.stderr)
+        status = self.engine("swarm", "status", "c-001", "--json")
+        self.assertEqual(status.returncode, 0, status.stderr)
+        self.assertIn("wall clock", json.loads(status.stdout)[0]["limits_hit"])
+
     def test_swarm_finishes_when_settled_and_limited(self):
         mission = self.repo / "mission.md"
         mission.write_text("# Mission: one round\n", encoding="utf-8")
@@ -691,6 +759,24 @@ class EngineTestCase(unittest.TestCase):
         self.assertNotIn("started but never finished", dry.stdout)
         self.assertEqual(self.job()["stage"], "build")
 
+    def test_recovery_escalates_dangling_intent_from_every_stage(self):
+        for k, stage in enumerate(("build", "gate", "review", "approve", "merging")):
+            with self.subTest(stage=stage):
+                d = self.make_stuck_job(f"90{k}-stuck-{stage}", stage)
+                res = self.engine("recover", "--apply")
+                self.assertEqual(res.returncode, 0, res.stderr)
+                saved = json.loads((d / "job.json").read_text(encoding="utf-8"))
+                self.assertEqual(saved["stage"], "needs-human", stage)
+                self.assertTrue((d / "decision.md").exists())
+                shutil.rmtree(d)  # keep later subtests independent
+
+    def test_recovery_escalates_when_the_worktree_is_missing(self):
+        d = self.make_stuck_job("910-no-worktree", "build", worktree=False, intent=False)
+        res = self.engine("recover", "--apply")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("worktree missing", res.stdout)
+        self.assertEqual(json.loads((d / "job.json").read_text(encoding="utf-8"))["stage"], "needs-human")
+
     def test_transitions_are_journaled_as_intent_then_outcome(self):
         self.engine("create", "1")
         self.write_intake()
@@ -719,6 +805,47 @@ class EngineTestCase(unittest.TestCase):
         res = self.engine("advance", "../escape", "spec")
         self.assertNotEqual(res.returncode, 0)
         self.assertIn("invalid job id", res.stderr)
+
+    def test_scripts_refuse_a_corrupt_job_cleanly(self):
+        self.engine("create", "1")
+        (self.job_dir() / "job.json").write_text("{}", encoding="utf-8")
+        for script, args in (
+            ("gate.py", ["1"]),
+            ("route.py", ["1"]),
+            ("forge.py", ["1"]),
+            ("sandbox.py", ["1", "--dry-run", "--", "python", "-c", "print(1)"]),
+        ):
+            res = self._run(script, *args)
+            self.assertNotEqual(res.returncode, 0, script)
+            self.assertNotIn("Traceback", res.stderr, script)
+            self.assertIn(script.split(".")[0], res.stderr, script)
+
+    def test_summary_refuses_a_corrupt_timestamp_cleanly(self):
+        self.engine("create", "1")
+        path = self.job_dir() / "job.json"
+        job = json.loads(path.read_text(encoding="utf-8"))
+        job["started"] = "yesterday"
+        path.write_text(json.dumps(job), encoding="utf-8")
+        res = self.engine("summary")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertNotIn("Traceback", res.stderr)
+        self.assertIn("started", res.stderr)
+
+    def test_missing_gh_is_a_clean_error(self):
+        self.engine("create", "1")
+        path = self.job_dir() / "job.json"
+        job = json.loads(path.read_text(encoding="utf-8"))
+        job["pr"] = 1
+        path.write_text(json.dumps(job), encoding="utf-8")
+        env = {**self.env, "LATVERIA_GH": "definitely-not-a-real-gh-binary-xyz"}
+        env.pop("LATVERIA_DRY_RUN", None)
+        res = subprocess.run(
+            [sys.executable, str(self.repo / "latveria" / "bin" / "job.py"), "queue"],
+            cwd=self.repo, env=env, capture_output=True, text=True,
+        )
+        self.assertNotEqual(res.returncode, 0)
+        self.assertNotIn("Traceback", res.stderr)
+        self.assertIn("job:", res.stderr)
 
     # -- batch 2: swarm depth, retention and the gh plumbing ----------------
 

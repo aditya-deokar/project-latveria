@@ -339,5 +339,5 @@ def main(argv) -> None:
 if __name__ == "__main__":
     try:
         main(sys.argv[1:])
-    except Refused as e:
+    except (Refused, OSError) as e:
         die("bench", str(e))

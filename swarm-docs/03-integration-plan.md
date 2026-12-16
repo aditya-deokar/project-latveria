@@ -157,7 +157,7 @@ directly attacks Latveria's "one builder = one idea" retry loop.
 **Design (details in [`04-architecture.md`](04-architecture.md) §4):**
 
 - `latveria/config.json` gains a `swarm` section: `enabled` (default
-  `false`), `max_variants` (default `1`, max `3`), `variant_budget_usd`,
+  `false`), `max_variants` (default `3`; at least `2` to run variant mode),
   `pick` (`gate` | `approver`), `lanes`.
 - Lanes are prompt specializations of the builder, e.g. `tools`, `context`,
   `prompt`, `failures` — adapted from `swarm/prompts/roles/*.md` to
@@ -188,7 +188,8 @@ directly attacks Latveria's "one builder = one idea" retry loop.
    gate success or cost-per-merged-PR versus single-builder mode, measured
    with the S0 harness.
 5. No increase in protected-path violations or merge-risk events.
-6. `max_variants: 1` behaves exactly like today (a parity test).
+6. Variant mode needs at least two lanes; with one lane the engine refuses, so
+   single-builder delivery is unaffected.
 
 **Cost guard:** variants are only allowed when the job's risk is `medium` or
 `high`, or when the job is a swarm campaign; a per-job cap stops runaway spend.
@@ -355,8 +356,7 @@ Parallel-safe notes:
 // latveria/config.json (illustrative; the exact schema is an ADR)
 "swarm": {
   "enabled": false,
-  "max_variants": 1,
-  "variant_budget_usd": 5,
+  "max_variants": 3,
   "pick": "gate",
   "board": { "enabled": true, "max_len": 1200, "min_post_gap_s": 10, "digest_entries": 10 },
   "forge": { "runs": 3, "min_pass_delta": 0.06, "max_pass_drop": 0.04,

@@ -24,11 +24,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from _lib import (  # noqa: E402
+    Refused,
     base_ref,
     die,
     git,
     load_config,
     now,
+    read_job,
     safe_name,
     state_root,
 )
@@ -78,7 +80,7 @@ def resolve_job_id(arg: str) -> str:
         for path in sorted(STATE.iterdir()):
             manifest = path / "job.json"
             if manifest.exists():
-                data = json.loads(manifest.read_text(encoding="utf-8"))
+                data = read_job(manifest)
                 if data.get("issue") == int(arg):
                     return path.name
     die("gate", f"no job for issue #{arg}")
@@ -89,7 +91,7 @@ def gate(job_id: str, merge: bool, checks: str, as_json: bool, variant: str = No
     job_path = STATE / job_id / "job.json"
     if not job_path.exists():
         die("gate", f"no job {job_id}")
-    job = json.loads(job_path.read_text(encoding="utf-8"))
+    job = read_job(job_path)
     if variant:
         if merge:
             die("gate", "--variant and --merge cannot be combined")
@@ -203,4 +205,8 @@ def main(argv) -> None:
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    except (Refused, OSError) as e:
+        print(f"gate: {e}", file=sys.stderr)
+        sys.exit(2)

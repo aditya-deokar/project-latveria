@@ -30,7 +30,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from _lib import die, load_config, safe_name, state_root  # noqa: E402
+from _lib import Refused, die, load_config, read_job, safe_name, state_root  # noqa: E402
 from latveria.core.sandbox import build_plan, docker_argv, settings  # noqa: E402
 
 CONFIG = load_config()
@@ -44,7 +44,7 @@ def _job(arg: str) -> dict:
             for path in sorted(STATE.iterdir()):
                 manifest = path / "job.json"
                 if manifest.exists():
-                    data = json.loads(manifest.read_text(encoding="utf-8"))
+                    data = read_job(manifest)
                     if data.get("issue") == int(arg):
                         return data
         die("sandbox", f"no job for issue #{arg}")
@@ -52,7 +52,7 @@ def _job(arg: str) -> dict:
     path = STATE / arg / "job.json"
     if not path.exists():
         die("sandbox", f"no job {arg}")
-    return json.loads(path.read_text(encoding="utf-8"))
+    return read_job(path)
 
 
 def _worktree(job: dict, variant: str) -> Path:
@@ -122,4 +122,7 @@ def main(argv) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (Refused, OSError) as e:
+        die("sandbox", str(e))

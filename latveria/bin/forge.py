@@ -34,6 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _lib import (  # noqa: E402
     REPO,
     JobLock,
+    Refused,
     atomic_write,
     atomic_write_json,
     base_ref,
@@ -42,6 +43,7 @@ from _lib import (  # noqa: E402
     git,
     load_config,
     now,
+    read_job,
     safe_name,
     state_root,
 )
@@ -260,7 +262,7 @@ def _resolve(arg):
             for path in sorted(STATE.iterdir()):
                 manifest = path / "job.json"
                 if manifest.exists():
-                    data = json.loads(manifest.read_text(encoding="utf-8"))
+                    data = read_job(manifest)
                     if data.get("issue") == int(arg):
                         return data
         die("forge", f"no job for issue #{arg}")
@@ -268,7 +270,7 @@ def _resolve(arg):
     path = STATE / arg / "job.json"
     if not path.exists():
         die("forge", f"no job {arg}")
-    return json.loads(path.read_text(encoding="utf-8"))
+    return read_job(path)
 
 
 def forge(job_id, base, candidate, runs, fresh, as_json) -> int:
@@ -410,4 +412,7 @@ def main(argv) -> None:
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    except (Refused, OSError) as e:
+        die("forge", str(e))

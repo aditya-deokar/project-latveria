@@ -30,8 +30,13 @@
   },
   "protected_paths": [
     "latveria/checks.sh",
+    "latveria/checks.ps1",
     "latveria/config.json",
-    "latveria/bin/*.py"
+    "latveria/bin/*.py",
+    "latveria/core/*.py",
+    "latveria/adapters/*.py",
+    "hooks.json",
+    "bench/tasks/*"
   ],
   "ports": {
     "base": 5100,
@@ -51,13 +56,14 @@
   },
   "swarm": {
     "enabled": false,
-    "max_variants": 1,
-    "variant_budget_usd": 5,
+    "max_variants": 3,
     "pick": "gate",
     "lanes": ["tools", "context", "prompt", "failures"],
     "campaign": {
       "budget_usd": 25,
       "max_rounds": 20,
+      "max_candidates": 20,
+      "max_wall_clock_h": 8,
       "require_human_merge": true,
       "lanes": ["failures", "context", "tools", "spec", "steward"]
     },
@@ -83,7 +89,7 @@
     "deadline_s": 3600,
     "baseline_max_age_s": 10800,
     "baseline_keep": 2,
-    "noise_pass_rate": null,
+    "noise_pass_rate": 0.0,
     "size_globs": ["*.py"]
   },
   "retry": {

@@ -7,6 +7,19 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+
+- `metrics.py --calibrate [--runs N]`: repeated runs of the repository checks on one unchanged tree, reporting pass-rate spread and seconds statistics, so `forge.noise_pass_rate` is measured instead of guessed. Measured on 2026-12-17: 3/3 pass, spread 0.0 (recorded in `metrics/BASELINE.md`).
+
+### Fixed
+
+- Audit P0 (2026-12-17):
+  - Recovery can always park a stuck job: a forced, journaled `needs-human` escalation replaces the normal transition preconditions when the event log shows an unfinished transition, and the missing-worktree path no longer exits with an uncaught refusal.
+  - `job.json` is validated on load everywhere (optional fields, timestamps, reviewer map), and every CLI reports a bad record or a missing `gh` as a one-line error instead of a traceback.
+  - The concurrency slot is decided under one engine lock for create, needs-info resume, feedback and recover.
+  - Protected paths now include `checks.ps1`, the core and adapters, the hook config and the benchmark tasks; the Antigravity hook matches.
+  - Campaigns enforce candidate and wall-clock caps besides the dollar budget (which needs cost tracking); the unused `variant_budget_usd` was removed and `max_variants` defaults to 3.
+
 ## [0.2.0] - 2026-12-11
 
 ### Added

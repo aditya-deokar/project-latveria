@@ -779,3 +779,20 @@ cannot run standalone, and the evaluator is still partly inside the tree it
 judges. None of this needs a redesign; it needs the P0 list, honest status docs,
 and one real GitHub loop. Do that, and the pilot data becomes something to
 believe.
+
+---
+
+## 12. P0 remediation (branch `audit-2026-12-17`, 2026-12-17)
+
+Implemented after this audit was written; the text above is the snapshot that
+motivated it. Full suite after the changes: **151 tests, OK** (1 Docker test
+skipped).
+
+| P0 item | Status | What changed |
+| :--- | :--- | :--- |
+| LAT-001 | **Fixed** | `job.py force_escalate`: a journaled, forced `needs-human` move for recovery that bypasses the normal evidence preconditions and notifies the issue/PR best-effort. Tests cover `build`, `gate`, `review`, `approve`, `merging` and a missing worktree. |
+| LAT-002, LAT-003 | **Fixed** | `validate_job` now checks optional fields (timestamps, pr, cost, intake, gate, schema, reviewer map); `_lib.read_job` is used by gate/route/forge/sandbox; every CLI turns a bad record or a missing `gh` into a one-line error instead of a traceback. |
+| LAT-007 | **Fixed** | One `ENGINE_LOCK` serializes create, needs-info resume, feedback and recover; the slot decision happens inside it. A test fills the only slot and proves feedback is refused. |
+| LAT-029 | **Partially addressed** | Campaigns enforce candidate (20) and wall-clock (8 h) caps beside the dollar budget; `swarm start` warns when cost tracking is off; the unused `variant_budget_usd` was removed. Automatic surface usage capture is still missing (needs the surface APIs). |
+| LAT-028 | **Addressed for checks** | `metrics.py --calibrate` measures repeated check runs. Measured 3/3 pass, spread 0.0 → `forge.noise_pass_rate` is 0.0. Model-output noise still needs the benchmark; seconds noise was large (SD 148.9 s). |
+| LAT-017, LAT-018 | **LAT-017 fixed; LAT-018 partial** | `protected_paths` now covers `checks.ps1`, core, adapters, `hooks.json` and the benchmark tasks, and the Antigravity hook matches. Hidden tests are still readable from the main checkout; true isolation is an open ADR (noted in `bench/README.md`). |

@@ -36,12 +36,15 @@ recover [--apply] · cleanup
 board post <channel> [--job] [--thread] [--kind] [--author] [--ref]   (body on stdin)
 board read <channel> [--limit] [--since] · board search <query> [--channel] [--limit]
 variants list <job> · variants start <job> <lane>... · variants select <job>
-variants promote <job> [<variant>]
+variants promote <job> [<variant>] · variants clean <job>
 forge.py <job> [--base <ref>] [--candidate <ref>] [--runs N] [--fresh-baseline] [--json]
-swarm start <mission-file> [--budget] [--rounds] [--lanes] · swarm status [<campaign>] [--json]
+metrics.py [--json] [--noise] [--group-by issue|title] [--out <path>]
+metrics.py --calibrate [--runs N] [--checks "<command>"] [--json] [--out <path>]
+swarm start <mission-file> [--budget] [--rounds] [--candidates] [--hours] [--lanes]
+swarm status [<campaign>] [--json]
 swarm round <campaign> · swarm add <campaign> <job> <lane> <lead> · swarm sync <campaign>
 swarm pause|resume|stop <campaign> · swarm report <campaign>
-sandbox.py <job> [--variant <v>] [--network none|bridge] [--env NAME] [--dry-run] -- <command...>
+sandbox.py <job> [--variant <v>] [--network none|bridge] [--env NAME] [--allow-secret NAME] [--dry-run] -- <command...>
 bench.py list · bench.py prepare <task> [--root] · bench.py score <task> <dir> [--label] [--cost] [--record]
 bench.py report [<results.jsonl>] [--html <path>]
 ```
@@ -87,6 +90,6 @@ Global flags: `--dry-run`, `--surface <antigravity|opencode|cli>`.
 `protected_paths`, `ports{base,step}`, `checks_command`, `checks_argv`,
 `checks_timeout_s`,
 `state_root`, `data_root`, `board{max_len,min_post_gap_s,digest_entries,search_hits,digest_chars}`,
-`swarm{enabled,max_variants,variant_budget_usd,pick,lanes,campaign{budget_usd,max_rounds,require_human_merge,lanes},sandbox{enabled,image,network,cpus,memory_mb,pids_limit,user}}`,
+`swarm{enabled,max_variants,pick,lanes,campaign{budget_usd,max_rounds,max_candidates,max_wall_clock_h,require_human_merge,lanes},sandbox{enabled,image,network,cpus,memory_mb,pids_limit,user}}`,
 `forge{runs,min_pass_delta,max_pass_drop,token_cut,seconds_cut,lines_cut,size_max_seconds_ratio,run_timeout_s,deadline_s,baseline_max_age_s,baseline_keep,noise_pass_rate,size_globs}`,
 `retry`, `cost_tracking`, `prices_usd_per_mtok`.

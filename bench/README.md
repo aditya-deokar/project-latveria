@@ -29,6 +29,9 @@ bench/tasks/<id>/
 
 ## Rules
 
+- `bench/tasks/*` is a protected path: a job branch cannot change the tasks or
+  their hidden tests. They are still readable from the main checkout, so a
+  truly hidden exam needs a separate hidden root (ADR-0011, open).
 - Never copy `hidden/` into a candidate directory by hand; `score` does it in a
   throwaway copy.
 - One result per (task, attempt). Repeat tasks to measure noise.

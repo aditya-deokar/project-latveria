@@ -20,6 +20,7 @@ if str(_CODE_ROOT) not in sys.path:
     sys.path.insert(0, str(_CODE_ROOT))
 
 from latveria.core.errors import Refused  # noqa: E402,F401  (re-exported for bin scripts)
+from latveria.core.state import validate_job  # noqa: E402
 
 
 def _repo() -> Path:
@@ -114,6 +115,18 @@ def run(cmd, cwd=None, check=True, env=None):
 
 def git(*args, cwd=None, check=True):
     return run(["git", *args], cwd=cwd, check=check)
+
+
+def read_job(path: Path) -> dict:
+    """Read and validate one job.json; a bad record is a one-line refusal, never a traceback."""
+    try:
+        job = json.loads(Path(path).read_text(encoding="utf-8"))
+    except OSError as e:
+        raise Refused(f"cannot read {path}: {e}") from e
+    except ValueError as e:
+        raise Refused(f"{path} is not valid JSON: {e}") from e
+    validate_job(job)
+    return job
 
 
 def require(cond, msg):

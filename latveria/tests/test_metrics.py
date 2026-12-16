@@ -250,6 +250,21 @@ class MetricsTestCase(unittest.TestCase):
         self.assertIn("skipping 009-broken", res.stderr)
         self.assertEqual(self.run_json()["skipped"], 1)
 
+    def test_calibrate_measures_check_noise(self):
+        config = json.loads((self.repo / "latveria" / "config.json").read_text(encoding="utf-8"))
+        config["checks_argv"] = [sys.executable, "-c", "import sys; sys.exit(0)"]
+        (self.repo / "latveria" / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        res = self.run_metrics("--calibrate", "--runs", "2", "--json")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        data = json.loads(res.stdout)
+        self.assertEqual(data["attempts"], 2)
+        self.assertEqual(data["pass_rate"], 1.0)
+        self.assertEqual(data["pass_spread"], 0.0)
+        self.assertIsNotNone(data["seconds_median"])
+        res = self.run_metrics("--calibrate", "--runs", "1")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("at least 2", res.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -80,19 +80,22 @@ credentials). Latveria must be stricter because it does.
 
 Every swarm operation has a hard ceiling:
 
-| Limit | Default (proposed) | Enforced by |
+| Limit | Default | Enforced by |
 | :--- | :--- | :--- |
-| Variants per job | 1 (off), max 3 | `job.py` |
-| Variant spend per job | $5 | engine + cost tracking |
-| Campaign spend | $25 | engine |
+| Variants per job | 2–3 when swarm is enabled (`max_variants`, default 3) | `job.py` |
+| Variant spend per job | not enforced yet (needs cost capture) | — |
+| Campaign spend | $25, only when cost tracking is on | engine |
 | Campaign rounds | 20 | engine |
-| Open PRs per agent | 2 | engine |
+| Campaign candidates | 20 | engine |
+| Open PRs per agent | 2 | not enforced yet |
 | Runs per comparative check | 3 per side | forge |
 | Board post rate | 10 s gap, 1,200 chars | `job.py` |
 | Wall clock per campaign | 8 h | engine |
 
 When a limit hits: stop, write the reason to the board and `campaign.json`,
 clean up worktrees/branches, and report to the human. Never silently continue.
+The dollar budget is one limit among several: with `cost_tracking` off it
+cannot bind, so the candidate, round and wall-clock caps are the real guards.
 
 ---
 

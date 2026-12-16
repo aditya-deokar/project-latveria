@@ -14,7 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from _lib import ENGINE, load_config, state_root  # noqa: E402
+from _lib import ENGINE, REPO, load_config, state_root  # noqa: E402
 
 PATH_KEYS = {"file_path", "path", "file", "files", "target", "uri", "directory", "dir", "cwd"}
 
@@ -50,6 +50,8 @@ def main() -> int:
         ENGINE / "bin",
         ENGINE / "core",
         ENGINE / "adapters",
+        REPO / "bench" / "tasks",
+        REPO / "hooks.json",
     ]
     resolved = []
     for target in targets:

@@ -185,7 +185,8 @@ spec done
 - Protected-path violations disqualify a variant immediately.
 - A variant cannot modify `latveria/config.json`, `latveria/bin/*.py`, the
   benchmark or the board code.
-- `max_variants: 1` is exactly today's behavior.
+- Variant mode needs at least two lanes; `max_variants` caps them (default 3).
+  With one lane there is nothing to compare, so the engine refuses.
 - Per-variant prompt must differ (lane mandate, failure list, or model tier);
   identical prompts are refused by the engine ("same prompt = same idea").
 

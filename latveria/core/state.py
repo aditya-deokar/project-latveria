@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from .errors import Refused
 
 STAGES = (
@@ -64,6 +66,20 @@ def legal_transition(old: str, new: str) -> bool:
     return new in TRANSITIONS.get(old, frozenset()) or (new == "merged" and old not in TERMINAL)
 
 
+def _is_number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _is_timestamp(value) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return True
+
+
 def validate_job(job: dict) -> None:
     if not isinstance(job, dict):
         raise Refused("job.json: not an object")
@@ -72,3 +88,32 @@ def validate_job(job: dict) -> None:
             raise Refused(f"job.json: {key} missing or wrong type")
     if job["stage"] not in set(TRANSITIONS) | TERMINAL:
         raise Refused(f"job.json: unknown stage {job['stage']!r}")
+    if job["round"] < 0 or job["round_limit"] < 1:
+        raise Refused("job.json: round out of range")
+    if not _is_timestamp(job["started"]):
+        raise Refused("job.json: started is not an ISO timestamp")
+    if job.get("ended") is not None and not _is_timestamp(job["ended"]):
+        raise Refused("job.json: ended is not an ISO timestamp")
+    pr = job.get("pr")
+    if pr is not None and (not isinstance(pr, int) or isinstance(pr, bool)):
+        raise Refused("job.json: pr is not an integer")
+    if "cost_usd" in job and not _is_number(job["cost_usd"]):
+        raise Refused("job.json: cost_usd is not a number")
+    if job.get("intake") is not None and not isinstance(job["intake"], dict):
+        raise Refused("job.json: intake is not an object")
+    if job.get("gate") is not None and not isinstance(job["gate"], str):
+        raise Refused("job.json: gate is not a string")
+    if "schema" in job and (not isinstance(job["schema"], int) or isinstance(job["schema"], bool)):
+        raise Refused("job.json: schema is not an integer")
+    agents = job.get("agents")
+    if agents is not None:
+        if not isinstance(agents, dict):
+            raise Refused("job.json: agents is not an object")
+        reviewers = agents.get("reviewers")
+        if reviewers is not None:
+            as_list = isinstance(reviewers, list) and all(isinstance(r, str) for r in reviewers)
+            as_map = isinstance(reviewers, dict) and all(
+                isinstance(k, str) and isinstance(v, str) for k, v in reviewers.items()
+            )
+            if not (as_list or as_map):
+                raise Refused("job.json: agents.reviewers is not a list of names or a mapping of names to tiers")

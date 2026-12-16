@@ -42,6 +42,13 @@ class HookTest(unittest.TestCase):
         event = {"tool_name": "write_file", "tool_input": {"file_path": str(ROOT / "latveria" / "config.json")}}
         self.assertEqual(json.loads(run_hook(event).stdout)["decision"], "deny")
 
+    def test_denies_benchmark_task_edits(self):
+        event = {"tool_name": "write_file",
+                 "tool_input": {"file_path": str(ROOT / "bench" / "tasks" / "01-median" / "hidden" / "test_hidden.py")}}
+        self.assertEqual(json.loads(run_hook(event).stdout)["decision"], "deny")
+        results = {"tool_name": "write_file", "tool_input": {"file_path": str(ROOT / "bench" / "results.jsonl")}}
+        self.assertEqual(json.loads(run_hook(results).stdout), {"decision": "allow"})
+
     def test_allows_normal_edits(self):
         event = {"tool_name": "edit_file", "tool_input": {"file_path": str(ROOT / "latveria" / "dashboard.html")}}
         self.assertEqual(json.loads(run_hook(event).stdout), {"decision": "allow"})
