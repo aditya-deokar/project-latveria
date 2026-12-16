@@ -1,627 +1,781 @@
-# Project Latveria — System Audit
+# Project Latveria — Full System Audit (v0.2.0)
 
-**Date:** 2026-12-11
+**Date:** 2026-12-17
 **Perspective:** AI engineer + QA engineer
-**Scope:** the complete repository at `0.1.0` plus the swarm track
-(S0–S5): engine (`latveria/bin/`, `latveria/core/`), adapters, surfaces,
-tests, config, docs and the new board / variants / forge / campaigns /
-sandbox subsystems.
-**Method:** line-by-line review of the engine and core, the test suite,
-the config, the CI workflow, the OpenCode bridge, and targeted experiments
-(106 tests pass, 1 Docker test skipped). Findings are grounded in the code,
-not in the docs' claims.
+**Scope:** the complete repository at `0.2.0` (144 tracked files): the engine
+(`latveria/bin/`, `latveria/core/`), adapters, tests, OpenCode TypeScript
+plugin, dashboard, agent/skill prompts, config, manifests, CI and the
+documentation set (delivery plan, swarm track, pilot metrics, decisions).
+**Method:** every shipped Python module, every test module, the TypeScript
+plugin, the dashboard, the prompts and the current-state docs were read line
+by line; the historical phase docs and decisions were read or sampled for
+status claims. Then the suite was run, lint was run, and three suspected
+defects were reproduced by hand (below). Findings are grounded in the code and
+in those runs, not in the docs' claims.
+
+> This document supersedes the 2026-12-11 audit. The earlier text is preserved
+> in git history; its remediation claims are reconciled in §11.
+>
+> The `open-code-review-delegate` workflow reviews a diff range. This request
+> is a whole-tree audit with no PR range, so the repository itself was
+> reviewed in the same delegation style and the findings are formatted for a
+> human reader instead of posted as PR comments.
 
 ---
 
 ## 1. Executive summary
 
-The system is well-architected for its age: one deterministic state machine,
-a single writer for job state, protected paths, quoted untrusted text, a
-write-ahead event log, cross-platform intent and a real test suite
-(106 tests). The core design is sound and the invariants are documented.
+The core of Latveria is in good shape. One deterministic state machine owns
+job state, the gate is a real judge with a timeout and process-tree kill,
+protected paths fail before branch code runs, evidence is written as files,
+and the suite has grown to **140 tests** covering engine, core, adapters,
+hooks, forge, sandbox, metrics, bench, prompt parity and versions. Lint is
+clean under the configured policy.
 
-What is **not** yet reliable is the perimeter around that core:
+The gaps are in the perimeter and in the honesty of the measurement:
 
-1. **Trust is instruction-level, not enforced.** The gate executes branch
-   code as the user; agents with shells inherit the user's git/gh credentials.
-   S5 gives us an isolation primitive, but it is not on the delivery path and
-   was never executed in this environment.
-2. **Several advertised safety controls are inert.** `cost_usd` is never
-   updated, so campaign budgets, the dashboard cost column and cost metrics
-   all read `$0.00`; `retry`, `cost_tracking` and `prices_usd_per_mtok` are
-   unused config.
-3. **Crash and concurrency windows exist.** The WAL is written after side
-   effects, and create/slot allocation is check-then-act.
-4. **The GitHub side is untested.** Every engine test is dry-run; the real
-   `gh` paths (labels, comments, PRs, merge) have no coverage.
-5. **The swarm track is a harness, not yet a validated improvement loop.**
-   Its engine pieces are tested; its promised outcomes (noise number,
-   variant advantage, forge calibration, a merged campaign improvement)
-   all depend on pilot data that does not exist.
+1. **Recovery has a confirmed stuck-state path.** `recover --apply` cannot
+   escalate a dangling transition intent from `build`, `gate` or `review`
+   when the normal transition preconditions are unmet, and in the
+   missing-worktree case the refusal is not even caught (reproduced: the
+   command exits 1).
+2. **Several swarm safety limits are inert.** `cost_usd` is only filled by a
+   manual command that is off by default, so variant and campaign budgets can
+   never bind; `variant_budget_usd` is never read; the documented open-PR and
+   wall-clock campaign limits do not exist; `max_variants` defaults to 1
+   while `variants start` requires at least 2.
+3. **The measurement loop is not yet calibrated.** The noise number is still
+   unmeasured, the forge margin therefore sits at the 6% default, the forge
+   baseline fingerprint ignores the dependency environment, and the pilot's
+   human metrics come from a second collector that crashes on corrupt state
+   and counts a resumed job as escalated forever.
+4. **Distribution has holes.** The published OpenCode package contains no
+   Python engine and no `references/` files, so a fresh target repo cannot run
+   what the package registers; a workspace `agents/` folder without Latveria
+   files silently disables the bundled Doombots.
+5. **The judge is still the branch's code.** The gate executes the branch's
+   checks as the user, and agent credential scope remains instruction-only.
+   Both are documented; neither is enforced.
+6. **Antigravity remains unvalidated in this environment** (`agy` is absent),
+   and the real GitHub paths (`pr merge`, `pr ready`, auth and rate-limit
+   failures) still have no integration test.
 
-**Verdict:** suitable for continued development and structured pilot work;
-not yet suitable for unattended production delivery without addressing the
-P0 list in §7. The architecture deserves the trust; the current operational
-envelope does not yet.
+**Verdict:** suitable for continued development and human-supervised delivery
+on one repository. Not yet suitable for unattended delivery or open-ended
+swarm campaigns until the High items in §9 are closed.
 
 ---
 
-## 2. Severity legend
+## 2. Coverage
+
+| Area | Files | Reviewed |
+| :--- | :--- | :--- |
+| Engine CLI (`latveria/bin/`) | 9 modules: `job`, `gate`, `route`, `hook`, `_lib`, `metrics`, `forge`, `bench`, `sandbox` | all, line by line |
+| Core (`latveria/core/`) | 12 modules: `state`, `policy`, `artifacts`, `context`, `engine`, `recovery`, `board`, `campaign`, `sandbox`, `contracts`, `errors`, `__init__` | all, line by line |
+| Adapters | 5 modules + package registry | all |
+| Tests | 12 modules, 140 tests | all |
+| OpenCode surface | `index.ts`, `agents.ts`, `bridge.ts`, `tsconfig.json`, `package.json` | all |
+| Dashboard | `latveria/dashboard.html` (721 lines) | all |
+| Prompts | 8 agent prompts, `SKILL.md`, 2 skill references, 8 bundled copies | all |
+| Config & manifests | `config.json`, `plugin.json`, `hooks.json`, `pyproject.toml`, CI workflow, `.gitignore`, `.gitattributes` | all |
+| Current docs | README, DESIGN, REFERENCE, VISION, TRANSFORMATION_PLAN, CHANGELOG, plan README/roadmap, ADR-0001..0008, pilot protocol/log, metrics docs, bench README, swarm-docs 01–07 | all |
+| Historical docs | `plan/phase-*.md`, rebrand map, cleanroom notes, marketplace submission | sampled for status claims |
+| Bench corpus | 3 tasks (task, seed, visible and hidden tests, meta) | all |
+
+Approximate size of the first-party code: ~4,000 lines of shipped Python,
+~2,100 lines of Python tests, 401 lines of TypeScript, 721 lines of dashboard.
+
+---
+
+## 3. Verified baseline
+
+| Check | Command | Result |
+| :--- | :--- | :--- |
+| Test suite | `python -m unittest discover -s latveria/tests -p "test_*.py"` | **140 tests, OK, 1 skipped** (Docker-gated), 210.4 s on Windows |
+| Lint | `python -m ruff check latveria` | **All checks passed** (selection is deliberately narrow: `E9,F63,F7,F82`) |
+| Recovery experiment | job in `build`, `build.md: STATUS: READY`, dangling `transition_intent` | `job: build.md starts with 'STATUS: READY', not STATUS: BLOCKED` — recover could not escalate, then exited 1 on the uncaught second attempt |
+| Timestamp experiment | `job.py summary` with `started: "yesterday"` | `ValueError: Invalid isoformat string: 'yesterday'` traceback at `job.py:873` |
+| State-root probe | `LATVERIA_STATE_ROOT=<temp> job.py --help` | the temp state root **is created** before argument parsing |
+
+The two experiments and the probe are the evidence for LAT-001, LAT-002 and
+LAT-058.
+
+---
+
+## 4. Severity legend
 
 | Severity | Meaning |
 | :--- | :--- |
-| **High** | Can lose state, leak credentials, bypass a documented safety property, or make a safety control silently ineffective. Fix before real use. |
-| **Medium** | Produces wrong evidence or behavior in realistic conditions; degrades reliability or trust. Fix before v1. |
+| **High** | Can lose state, leave recovery unable to do its job, bypass a documented safety property, or make a safety control silently ineffective. Fix before real use. |
+| **Medium** | Produces wrong evidence or behavior in realistic conditions; degrades reliability, trust or measurement. Fix before v1. |
 | **Low** | Edge case, polish, documentation or maintainability. |
 | **Info** | Observation or deliberate trade-off worth recording. |
 
 ---
 
-## 3. Findings
+## 5. Findings
 
-### A. Security and trust boundaries
+### A. Correctness and recovery
 
-#### AUD-001 · High · Gate executes branch code with host privileges
-`latveria/bin/gate.py` runs the configured checks with `cwd=<worktree>`.
-The docstring says it runs "the main checkout's checks", but a relative
-script path (`bash latveria/checks.sh`, `python latveria/checks.py`) resolves
-inside the job worktree. Protected paths prevent a branch from *keeping* a
-weakened check, but the branch's code (including its tests) is executed
-first, as the user, with the user's environment. A malicious or
-prompt-injected branch can read credentials or make network calls during its
-own gate run.
-**Recommendation:** resolve the check command from the main checkout
-(absolute path or copy), fail fast on protected-path changes *before*
-running anything, and run untrusted checks inside the S5 sandbox. Document
-the residual exposure until then.
+#### LAT-001 · High · Recovery cannot escalate some dangling intents, and can crash
+`cmd_recover` plans an escalation for a dangling `transition_intent`, then
+performs it through `apply_transition`, which runs the normal `advance`
+preconditions. For a job in `build` whose `build.md` says `STATUS: READY`,
+`advance` refuses (`needs-human` from `build` requires `STATUS: BLOCKED`);
+from `gate` it additionally requires a FAIL verdict in the last round; from
+`review` it requires finished reviews, a CHANGES verdict and the last round.
+The worktree-missing escalation is also outside the `try/except Refused`
+block, so its refusal reaches `main` and exits 1 with no recovery notes
+(reproduced). The intent stays dangling and every later `recover` repeats the
+same failure.
+**Recommendation:** give recovery a dedicated forced-escalation path that
+writes `decision.md`, the state change and the event without re-running the
+normal transition's evidence checks (or make `advance(..., "needs-human")`
+unconditional from running stages). Wrap both escalation paths in the same
+error handling. Add tests for build, gate and review intents, existing and
+missing worktrees.
 
-#### AUD-002 · High · Agent push/gh scope is instruction-only
-The docs promise agents push only `latveria/<job-id>` and merges happen only
-through `job.py merge`. Nothing technical enforces that: a builder with
-`run_command` inherits the user's git and gh credentials and can push
-elsewhere or call `gh` directly. The OpenCode permission rules and the
-Antigravity sandbox policy reduce but do not prove this.
-**Recommendation:** enforce scope with per-worktree credentials or a
-credential broker, or run agents in the sandbox with no credentials (S5).
-Until then, state plainly in `DESIGN.md` that this is a policy, not a
-boundary.
+#### LAT-002 · Medium · Malformed optional fields crash read-only commands
+`validate_job` checks only eight required fields and their broad types.
+`started` only has to be a string, so `elapsed()` raises `ValueError` on a
+bad timestamp (reproduced); a non-numeric `cost_usd` crashes the `:.2f`
+format; `agents` without `reviewers` crashes `sync` at the review stage;
+`ended`/`pr` types are unchecked. A hand-edited or truncated `job.json` is
+exactly the situation recovery exists for.
+**Recommendation:** validate optional fields when present (ISO timestamp,
+number, `None|int`, `agents` shape), and make `elapsed`/`summary` degrade to
+`-` like `metrics.py::_ts` does.
 
-#### AUD-003 · Medium · Sandbox env passthrough can carry credentials
-`latveria/bin/sandbox.py --env NAME` forwards any named variable, including
-`GH_TOKEN` or `AWS_*`. The "no credentials" promise depends on caller
-discipline.
-**Recommendation:** refuse credential-shaped names by default
-(`GH_*`, `GITHUB_*`, `AWS_*`, `AZURE_*`, `SSH_*`, `*TOKEN*`, `*KEY*`,
-`*SECRET*`) with an explicit `--allow-secret NAME` override.
+#### LAT-003 · Medium · CLI edges only catch `Refused`, so other errors traceback
+`job.py main` catches `Refused` only. Missing `gh` (`FileNotFoundError`),
+invalid JSON from `gh`, and corrupt `job.json` in `gate.py`, `route.py`,
+`forge.py` or `sandbox.py` (they `json.loads` without validation) all print a
+Python traceback. `metrics.py` is the counter-example: it skips unreadable
+jobs cleanly.
+**Recommendation:** validate on load in every CLI (reuse `state.validate_job`)
+and catch `(Refused, OSError, ValueError)` at the entry point with a one-line
+message. `doctor` already reports a missing `gh`; the commands should too.
 
-#### AUD-004 · Medium · Path traversal through job-id arguments
-`job.py resolve/load`, `gate.py resolve_job_id`, `route.py resolve_job_id`,
-`sandbox.py _job`, `forge.py _resolve` and `metrics.py _job_dirs` all join a
-user-supplied string to the state root (`STATE / arg / "job.json"`).
-`job.py board post --job ../../x` will happily inspect a directory outside
-the state root. This is not a privilege boundary against the operator, but it
-breaks the "state lives under the state root" invariant and lets an agent
-probe arbitrary paths.
-**Recommendation:** validate ids as a single path component
-(`^[0-9]{3}-[a-z0-9-]+$` for jobs, `^c-[0-9]{3}$` for campaigns) and verify
-`(STATE / id).resolve().parent == STATE.resolve()`.
+#### LAT-004 · Low · A merge can leave the job in `merging`
+After `gh pr merge`, `cmd_merge` immediately requires `pr_state == "MERGED"`.
+GitHub can be briefly eventual, so the transition is refused and the job stays
+in `merging` with an aborted intent until `queue`/`recover` observes the merged
+PR. Recoverable, but confusing in the moment.
+**Recommendation:** poll the PR state for a short bounded period, or treat a
+successful `gh pr merge` as sufficient evidence for the transition and
+reconcile later.
 
-#### AUD-005 · Medium · Prompt injection through agent inputs remains
-Issue text, board entries, logs and artifacts are quoted as data, and the
-board cannot change policy or state. But the consumer is a language model: a
-hostile entry can still persuade an agent to run commands. The real
-containment is permissions plus isolation plus keeping secrets out of the
-agent environment (AUD-001/AUD-002).
-**Recommendation:** keep the engine authoritative; add an adversarial
-fixture corpus to the prompt tests; never put credentials in an agent's
-environment.
+#### LAT-005 · Low · Retry policy only covers JSON parsing
+`retry` is applied in `gh_json` around `json.loads`, not around the `gh`/`git`
+process itself, so a transient network failure or rate limit is not retried.
+**Recommendation:** wrap the command execution (and keep the parse retry).
 
-#### AUD-006 · Medium · Board scrubbing is best-effort
-`latveria/core/board.py::scrub` redacts values of environment variables with
-credential-like names and a few token shapes. Secrets pasted from files,
-configs or unusual formats survive.
-**Recommendation:** document that the board is not a secret store; add a
-periodic scan and a policy that secrets never belong in prompts or board
-posts.
+#### LAT-006 · Low · Post-sync gate failure leaves the base merge in the worktree
+When the merge gate fails after `git merge origin/<base>`, the message says the
+merge is in the worktree and not pushed, but nothing reconciles it: on resume
+the branch no longer matches the remote. Documented, not repaired.
+**Recommendation:** decide explicitly: reset the merge (keep the log) or push
+the synced branch and continue. Record the choice in the job folder.
 
-#### AUD-007 · Low · Hook is fail-open
-`latveria/bin/hook.py` intentionally allows on error, and Antigravity ignores
-failing hooks. That is documented, but it means a broken hook gives no
-protection and no warning.
-**Recommendation:** keep as defense-in-depth; consider logging a warning to
-stderr when the hook fails open.
+### B. Concurrency and state integrity
 
-#### AUD-008 · Low · Dashboard escaping needs proof
-`latveria/dashboard.html` renders with `innerHTML` in several places and has
-an `esc()` helper. The board/dashboard will eventually show board and
-artifact text written by agents.
-**Recommendation:** audit every interpolation, prefer `textContent` where
-possible, and add a test with an entry containing `<img onerror=...>`.
+#### LAT-007 · Medium · The concurrency limit is bypassed by feedback and recovery
+`require_slot` runs on create and on `needs-info → intake`, but
+`needs-human → build` (via `job.py feedback`) never checks it, and `recover
+--apply` can advance jobs into running stages without it. `create` is now
+locked, but the slot check in `advance`/`recover` is still check-then-act.
+**Recommendation:** enforce slots inside the same global lock for every
+transition into a running stage (create, feedback, needs-info resume,
+recover).
 
----
+#### LAT-008 · Medium · Shipped `max_variants: 1` makes `variants start` impossible
+`variants start` requires at least two lanes *and* at most
+`swarm.max_variants`; the shipped config sets `max_variants: 1`, so with the
+defaults the command can never succeed even after enabling swarm. The plan
+claims `max_variants: 1` behaves exactly like today (parity), but there is no
+parity test and the behavior is a refusal.
+**Recommendation:** default `max_variants` to 2–3 when swarm is enabled, or
+treat 1 as "variant mode off" with a clear message; add the parity test the
+plan promises.
 
-### B. State machine and recovery
+#### LAT-009 · Low · Variants survive a round advance
+`next_round` clears the gate and reviews but keeps `variants` and
+`variant_winner`. Variant evidence is now read from the recorded round
+(fixed), but `variants start` refuses while old variants exist, so after a
+round advance a job cannot start new variants until `variants clean`.
+**Recommendation:** prune settled variants on `next_round` (or let `start`
+ignore variants from earlier rounds).
 
-#### AUD-009 · Medium · The write-ahead log is written after side effects
-`apply_transition` calls `advance()` (GitHub comments, labels, worktree,
-merge), *then* appends the event, *then* saves `job.json`. A crash between a
-side effect and the event append leaves no trace, so `job.py recover` cannot
-detect or repair it. The WAL protects only the event→save window.
-**Recommendation:** append an intent event before side effects, append the
-outcome after, and make side effects idempotent/reconcilable.
+#### LAT-010 · Low · `variants start` has no rollback
+Worktrees and branches are created in a loop and `job.json` is saved after
+the loop. A failure on the k-th lane leaves the earlier worktrees/branches
+untracked and unreachable through the job record.
+**Recommendation:** save after each variant, or clean up on failure.
 
-#### AUD-010 · Medium · The gate has no timeout
-`gate.py::run_checks` calls `subprocess.run` without a timeout. A hung check
-blocks the job forever and holds the job lock.
-**Recommendation:** configurable timeout, process-tree kill, and a clear
-`GATE: FAIL (timed out)` artifact.
+#### LAT-011 · Low · Forge scratch worktrees leak on crash
+`_forge-wt-<tag>-<uuid>` lives under the state root and is removed in
+`finally`; a hard crash leaves it behind, and `job.py cleanup` only prunes git
+metadata, not these directories.
+**Recommendation:** have cleanup remove `_forge-wt-*` directories.
 
-#### AUD-011 · Medium · The gate checks the dirty worktree before running checks
-A check can modify the worktree; the evidence still claims "clean".
-**Recommendation:** re-check after the run (or snapshot the tree hash
-before/after and fail if it changed).
+#### LAT-012 · Low · Campaign id allocation is check-then-act
+`_next_campaign_id` scans the swarm directory and `swarm start` writes without
+a lock, unlike `job.py create`. Two concurrent starts can pick the same id.
+**Recommendation:** reuse the create-lock pattern.
 
-#### AUD-012 · Medium · A failed post-sync gate leaves the base merge in the worktree
-`cmd_merge` merges `origin/<base>` into the job branch, then runs the merge gate.
-On gate failure it escalates, but the merge commit (and base changes) remain
-un-pushed in the worktree. On resume the branch no longer matches the remote.
-**Recommendation:** decide explicitly — reset the merge on gate failure (and
-keep the log), or push the synced branch and continue from there. Document it.
+#### LAT-013 · Low · Gate/forge artifacts are written without the job lock
+Two concurrent gate runs (or a gate and a forge) on one job can interleave
+`checks.md`/`checks.json`/`checks.log` (last writer wins; evidence may not
+match its log). The job lock protects `job.json` only.
+**Recommendation:** take the job lock for artifact writes, or write a single
+atomic evidence file.
 
-#### AUD-013 · Medium · Create and slot allocation are check-then-act
-`cmd_create` computes `max(numbers)+1` and `require_slot` counts running jobs
-with no global lock. Two concurrent orchestrators can collide on the same job
-id or exceed `concurrency`.
-**Recommendation:** a repo-level lock around create and slot assignment.
+#### LAT-014 · Low · Lock handling still has sharp edges
+`_locks` keeps every job lock open for the process lifetime, so read-only
+commands (`queue`, `status`, `summary`) can make another process wait up to
+`LATVERIA_LOCK_TIMEOUT` (300 s). A failed `JobLock.__enter__` leaks the open
+handle. Lock ordering between `create` (holds the create lock, then locks all
+jobs in order) and a command that already holds one job lock and then calls
+`all_jobs()` can deadlock until the timeout.
+**Recommendation:** release read locks after reading, close on acquisition
+failure, and take the create lock *after* per-job locks or not at all.
 
-#### AUD-014 · Low · Editing an issue does not resume a needs-info job
-`replied_since_question` only looks at new comments from the author/operator.
-An author who edits the issue body instead of commenting waits forever.
-**Recommendation:** also compare the issue body hash/updated timestamp.
+### C. Security and trust boundaries
 
-#### AUD-015 · Low · Only trusted commenters' comments enter issue.md
-Other users' comments are silently dropped. Usually right (untrusted), but it
-can lose legitimate information.
-**Recommendation:** document the policy; optionally quote untrusted comments
-as clearly untrusted data.
+#### LAT-015 · High · The gate executes branch code with host privileges
+`gate.py` runs the configured checks with `cwd=<job worktree>`. Protected-path
+changes are now refused *before* the checks run, which closes the most direct
+bypass, but any other branch code the checks import or execute still runs as
+the user with the user's environment and network. A prompt-injected branch can
+read credentials during its own gate run.
+**Recommendation:** run the gate for untrusted branches inside the S5
+sandbox, or with a scrubbed environment and no credentials. Document the
+residual exposure until then. (Documented in `DESIGN.md` §7; still unenforced.)
 
-#### AUD-016 · Low · The merge gate summary claims syncing unconditionally
-`gate.py` appends "synced with the base before merging" whenever `--merge` is
-used, even if the caller did not sync.
-**Recommendation:** derive it from evidence (base SHA vs merge-base) or drop it.
+#### LAT-016 · High · Agent push/`gh` scope is instruction-only
+"Push only your branch", "never merge", "never mark ready" are prompt rules.
+A builder with `run_command` inherits the user's git/gh credentials and can do
+all three. OpenCode permission rules and the Antigravity hook reduce the
+editable surface but do not scope credentials.
+**Recommendation:** per-worktree credentials or a credential broker, or run
+agents with no credentials in the sandbox. Until then, `DESIGN.md` §7 is
+right to call it policy, not a boundary. (Documented; still unenforced.)
 
-#### AUD-017 · Low · Double sync/save after transitions
-The `advance` dispatch runs `sync(apply_transition(sync(job), stage))` and then
-`saves` again. Redundant, and the second sync can overwrite fields the
-transition just set.
-**Recommendation:** one sync before, one save inside `apply_transition`.
+#### LAT-017 · Medium · `protected_paths` has gaps, and the hook disagrees with the gate
+The gate protects `latveria/checks.sh`, `latveria/config.json` and
+`latveria/bin/*.py`. It does **not** protect `latveria/checks.ps1` (a real
+checks entry point for Windows), `latveria/core/*` (the state machine, policy,
+board), `latveria/adapters/*`, `bench/tasks/*` (hidden tests) or
+`hooks.json`. The Antigravity hook, by contrast, guards `core/`, `adapters/`,
+`bin/`, `checks.sh` and `checks.ps1`. Two components disagree about what is
+judge-critical.
+**Recommendation:** extend `protected_paths` to every judge and evaluator
+(the checks, config, core, adapters, hooks, benchmark tasks, forge thresholds)
+or derive the hook and the gate from one list.
 
----
+#### LAT-018 · Medium · Hidden benchmark tests are readable by agents in the main repo
+`bench/tasks/*/hidden/test_hidden.py` is tracked in the same repository the
+agents run in. `bench.py prepare` does not copy it into the sandbox, which is
+good, but a self-improvement campaign on Latveria itself has read access to
+the exam it is measured against. `swarm-docs/07` says benchmark tasks are
+protected paths and never visible to agents; neither holds.
+**Recommendation:** move hidden tests outside the agent-readable tree (or into
+a protected, sandbox-only location), and make the gate scan for task names as
+the swarm did.
 
-### C. Concurrency and the filesystem
+#### LAT-019 · Medium · Dashboard DOM XSS through the `jobs` query parameter
+`JOBS` is taken from `location.search` and interpolated unescaped into
+`status.innerHTML` every poll (`dashboard.html:470`), so
+`dashboard.html?jobs=<img src=x onerror=...>/` executes script in the
+dashboard origin. Separately, `job.stage` is interpolated into a class
+attribute and `job.pr`/`job.issue` into link text without escaping
+(`card()`/`link()`), trusting `job.json` fields that `validate_job` does not
+fully constrain.
+**Recommendation:** escape `JOBS`, `job.stage`, `job.pr` and every other
+non-computed field; prefer `textContent` for the status line; add a fixture
+with hostile field values. (Static analysis; no browser harness exists.)
 
-#### AUD-018 · Medium · Windows byte-range locks fail after ~10 s instead of waiting
-`job.py::load` and `_lib.JobLock` use `msvcrt.locking(LK_LOCK)`, which retries
-for about 10 seconds and then raises. A long merge check holding a job lock
-makes other commands fail with `OSError` rather than wait.
-**Recommendation:** retry with `LK_NBLCK` + sleep, or a lock timeout with a
-clear message.
+#### LAT-020 · Medium · Prompt injection is contained, not eliminated
+Issue text, board entries, logs and mission files are quoted as data, and the
+engine is authoritative, but the consumer is a language model with shell
+access on some agents. A hostile entry can still persuade a builder.
+**Recommendation:** keep the engine authoritative, keep credentials out of
+agent environments, and grow the adversarial corpus (currently one fixed-seed
+smoke test). (Documented.)
 
-#### AUD-019 · Medium · `all_jobs()` holds a lock per job for the process lifetime
-`load()` keeps the file handle (and lock) in `_locks` until exit. `queue`,
-`status` and `summary` lock every job; combined with AUD-018 this is a
-timeout-based deadlock risk.
-**Recommendation:** release locks after reading for read-only commands, or
-use shared/read locks.
+#### LAT-021 · Medium · OpenCode permission rules are narrower than the invariant
+The `/latveria` command sets deny rules for the state root and engine files.
+Two gaps are visible in the code: (a) the data root (board, `campaign.json`)
+is not denied, so agents can edit shared memory and campaign state directly;
+(b) `stateRoot()` ignores `config.json` `state_root` and the `PLUGIN_DATA`
+fallback, so the deny can point at the wrong directory. Whether the session
+permissions propagate to subagent sessions is not verifiable from this repo;
+if they do not, the Doombots are not covered.
+**Recommendation:** resolve the state root exactly as `_lib.py` does
+(shared helper), deny the data root too, and verify permission inheritance for
+subagents on a live OpenCode.
 
-#### AUD-020 · Low · `state_root()` writes a probe on every import
-Every engine command (and `hook.py` on every tool use) creates the directory
-and writes/deletes `.write-probe`. It is a side effect on read-only commands
-and repeated I/O on slow filesystems.
-**Recommendation:** probe once per process, only when a write is intended, or
-cache the result.
+#### LAT-022 · Low · Hook path resolution has gaps
+`hook.py` uses `state_root(create=False)`, which never probes, so it cannot
+see the `PLUGIN_DATA` fallback the engine may actually use; path comparison is
+string equality (case-sensitive on Windows); `~` is not expanded. A write to
+the real state directory could pass the guard.
+**Recommendation:** share one resolution function that mirrors the engine,
+normalize case on Windows, expand `~`.
 
-#### AUD-021 · Low · No backup, restore or retention for runtime state
-Jobs, board and campaign data accumulate under `.latveria/` with no rotation,
-archive or documented backup procedure.
-**Recommendation:** documented backup/restore, plus retention (see AUD-051).
+#### LAT-023 · Low · The hook only guards edit/write tools
+`hooks.json` matches `edit_file|write_file`. Shell tools bypass it. This is
+documented defense-in-depth, with the engine as the real authority.
+**Recommendation:** keep as is; add PostToolUse detection or engine-side
+re-validation if the threat model changes.
 
----
+#### LAT-024 · Low · Board scrubbing is best-effort
+`scrub` redacts known credential-shaped token formats and values of
+credential-named environment variables. Secrets pasted from files, configs or
+unusual formats survive.
+**Recommendation:** keep documenting that the board is not a secret store;
+add a periodic scan of board files.
 
-### D. Swarm features (S1–S5)
+#### LAT-025 · Low · Sandbox execution has no timeout and allows open network
+`docker run` has no timeout, so a hung container blocks the caller.
+`--network bridge` is a supported flag that gives the container full egress,
+beyond the "network egress denied except the model endpoint" goal.
+**Recommendation:** add a timeout and process-tree kill; if network is needed,
+prefer an allowlisted proxy over plain bridge.
 
-#### AUD-022 · High · `cost_usd` is never populated
-`job["cost_usd"]` is initialized to `0.0` and only ever read. `retry`,
-`cost_tracking` and `prices_usd_per_mtok` are unused. Consequences:
-`job.py summary`, the dashboard and `metrics.py` always show `$0.00`; campaign
-budgets (`swarm.campaign.budget_usd`, `variant_budget_usd`) can never be
-exhausted from real spend, so a documented safety limit is inert.
-**Recommendation:** capture usage from the surface (tokens per agent turn),
-apply the price table, and update `cost_usd` through the engine; or remove the
-budget features until it exists.
+#### LAT-026 · Low · Benchmark scoring executes candidate code on the host
+`bench.py score` copies the candidate into a temp dir and runs the hidden tests there, importing the candidate's modules as the user. That is inherent to scoring code, but there is no sandbox option and hidden tests can import anything the candidate shipped.
+**Recommendation:** offer `--sandbox` using `sandbox.py`, and keep hidden tests out of the candidate copy (already true).
 
-#### AUD-023 · Medium · `variants start` does not require a clean job worktree
-Variants branch from the canonical `HEAD`; uncommitted canonical changes are
-silently excluded from every variant.
-**Recommendation:** refuse when `git status --porcelain` is non-empty.
+#### LAT-027 · Low · Benchmark HTML report does not escape every field
+`_html` escapes task/label/failure but interpolates `tests`, `seconds` and cost from the results JSONL directly. A tampered results file can inject markup.
+**Recommendation:** escape or numeric-cast every field.
 
-#### AUD-024 · Medium · Variant evidence is bound to the current round only
-`_variant_dir` uses `job["round"]`. If the round advances, the old
-`checks.json` becomes unreachable and `variants promote` refuses; the variant
-records stay in `job.json` forever.
-**Recommendation:** store `round` in each variant, prune variants on
-`next_round`, and let promotion read the recorded round.
+### D. Measurement and metrics
 
-#### AUD-025 · Medium · Variant workspace removal swallows failures
-`_remove_variant_workspace` uses `check=False` for both worktree removal and
-branch deletion. Orphans are only cleaned for terminal jobs.
-**Recommendation:** verify removal, report failures, and add a
-`variants clean` (or extend `cleanup` to any job with stale variants).
+#### LAT-028 · Medium · The noise number is still unmeasured
+`metrics/BASELINE.md` says the repeat-run calibration is awaiting data even
+though the pilot is marked complete. The forge therefore uses the 6% default
+margin (`forge.noise_pass_rate: null`), which the swarm's own experience says
+can be both too small and too large. This is the single biggest scientific gap:
+every "variant/forge is better" claim rests on it.
+**Recommendation:** run one representative issue at least three times (separate state roots or `--group-by title`), record the gate-rate and cost spread, and set `noise_pass_rate` from it.
 
-#### AUD-026 · Medium · The forge baseline cache key is too coarse
-It is keyed on base SHA + checks argv. A dependency, interpreter or model
-change can invalidate it inside the 3-hour freshness window.
-**Recommendation:** include an environment fingerprint (Python version,
-requirements/lock hash, model id) or shorten the window.
+#### LAT-029 · Medium · Cost capture is manual and off by default
+`cost_usd` is only updated by `job.py cost`, which requires
+`cost_tracking: true` and a price table; both are off/empty in the shipped
+config, and nothing calls it from a surface. Consequences: `summary`, the
+dashboard, `metrics.py` and campaign spend all read `$0.00`; campaign and
+variant budgets cannot bind. `variant_budget_usd` is never read at all.
+**Recommendation:** capture usage from the surface automatically (the event
+log already has a `usage` event shape), or remove the budget features until it exists.
 
-#### AUD-027 · Medium · The forge runs base first, then candidate
-Sequential measurement lets server load drift bias the comparison — exactly
-the failure the swarm documented. Geomeans help but do not remove the bias.
-**Recommendation:** interleave runs (base, candidate, base, …) or randomize
-order per run.
+#### LAT-030 · Medium · Forge baseline fingerprint is shallow
+The cache key is base SHA + `{python version, platform, checks argv}`. A
+dependency, lockfile, model or environment change inside the 3-hour freshness
+window reuses a stale baseline, which can flip a verdict.
+**Recommendation:** add a repository environment fingerprint (requirements/lock hash, model id, relevant env vars) or shorten the window.
 
-#### AUD-028 · Medium · The forge has no overall time budget
-`runs × 2 sides × run_timeout_s` can be hours with defaults (3 × 2 × 1800 s).
-**Recommendation:** a total deadline plus early stop, and record why it stopped.
+#### LAT-031 · Medium · Forge timeout does not kill the process tree
+`_run_checks` uses `subprocess.run(timeout=...)`, which kills only the direct
+child. Grandchildren that inherit the pipes can keep `communicate` waiting
+after the timeout, so a hung check can hang the forge despite the timeout.
+`gate.py` already solves this with a process group and a tree kill.
+**Recommendation:** reuse the gate's implementation.
 
-#### AUD-029 · Medium · Sandbox defaults to root inside the container
-`user` is `null` by default. Cap-drop and no network mitigate, but the plan
-explicitly wanted non-root.
-**Recommendation:** default to a numeric non-root user on POSIX
-(`1000:1000`) and document the Windows volume caveat.
+#### LAT-032 · Medium · `plan/pilot/collect.py` has several correctness bugs
+- `load_jobs` does an unguarded `json.loads`: one corrupt `job.json` crashes the whole collector (unlike `metrics.py`).
+- `escalated` is `decision.md` first line `ESCALATE`, and `decision.md` is never removed after feedback: a job that escalated and later merged still counts as escalated forever.
+- Round directories are sorted lexicographically, so `round-10` precedes `round-2`; the "first" gate is wrong past nine rounds.
+- It ignores `LATVERIA_STATE_ROOT`/config (defaults to `<repo>/.latveria/jobs`).
+- Titles are unescaped in the Markdown table.
+**Recommendation:** reuse `metrics.py`'s tolerant readers, derive escalation from transition events, sort rounds numerically, and resolve the state root through `_lib`.
 
-#### AUD-030 · Medium · Campaign spend is recomputed from existing jobs
-`_sync_campaign` sums `job.cost_usd` over candidates. A deleted job lowers
-`spent_usd`, so the budget can be exceeded; `add` also does not sync first, so
-the check uses stale spend.
-**Recommendation:** persist per-candidate cost on sync and sum records; sync
-before the budget check in `add`.
+#### LAT-033 · Low · `metrics.py` has small evidence gaps
+`tokens` reads a job field nothing writes (always `None`). The escalation
+fallback (`1` when stage is `needs-human`) only applies when the event log is
+empty; with any events but no escalation transition the count is `0`.
+`mean_rounds` includes never-started jobs (`round: 0`).
+**Recommendation:** drop `tokens` or write it, count the current stage when it
+is `needs-human`, and compute mean rounds over started jobs.
 
-#### AUD-031 · Medium · No shipped lane prompt text for variant builders
-The builder doc explains variant mechanics, but the lane mandates
-(`tools`, `context`, `prompt`, `failures`) exist only in `swarm-docs/04`.
-The orchestrator improvises the lane prompt, so "different lanes" is not
-guaranteed to mean "different ideas".
-**Recommendation:** ship a lane reference (`skills/latveria/references/` or a
-section in the builder agent doc) with one concrete mandate per lane.
+#### LAT-034 · Low · Two overlapping metric collectors
+`latveria/bin/metrics.py` (machine metrics) and `plan/pilot/collect.py`
+(human log) overlap, and `metrics/BASELINE.md` attributes the pilot report to
+`metrics.py` although `metrics/REPORT.md` is `collect.py`'s output and
+`metrics.py` never reads the human log.
+**Recommendation:** one collector with an optional human-log input, or clearly separate "engine metrics" and "pilot metrics" in the docs.
 
-#### AUD-032 · Medium · The OpenCode bridge does not expose the new engine commands
-`.opencode/plugins/latveria/index.ts` allows only
-`queue, create, start, advance, resume, merge, feedback, reject, sync, summary,
-status, recover, cleanup`. `board`, `variants` and `swarm` are refused by the
-tool (and `forge.py`/`sandbox.py` are not exposed at all). Antigravity agents
-can still use the CLI through `run_command`, so the surfaces now diverge.
-**Recommendation:** extend the allowlist and the tool description, or
-document that swarm commands are CLI-only.
+#### LAT-035 · Low · The forge doesn't implement several documented guards
+`swarm-docs/07` promises a cap on discarded runs (e.g., >25% invalid ⇒ broken),
+overload detection, and refusal of identical resubmissions. The forge counts
+invalid runs but applies no cap beyond the half-requested retry, has no
+overload rule, and no identical-tree refusal.
+**Recommendation:** implement the cap and the refused-tree record, or mark the doc as future work.
 
-#### AUD-033 · Low · Campaign `base_sha` is recorded but never used
-Either use it (label merges, compare main movement) or drop it.
+#### LAT-036 · Low · Benchmark result records lose information
+When discovery errors instead of running tests, `tests` is recorded as `0`
+and `failure` as `None`. There is no model field (only a free-form label), and
+`--cost` accepts `NaN`/negative values, which produce invalid JSON and `$nan`.
+**Recommendation:** record the exit/output classification, add a model field,
+validate cost.
 
-#### AUD-034 · Low · `swarm status` shows unsaved derived state
-It syncs in memory but does not persist. The display can disagree with
-`campaign.json` until the next `sync`.
-**Recommendation:** document it, or persist on status like `sync` does.
+### E. Packaging and platform
 
-#### AUD-035 · Low · Candidate ids are positional
-`cand-{len+1}` can collide if a candidate is ever removed by hand.
-**Recommendation:** `max(existing numeric suffix) + 1`.
+#### LAT-037 · Medium · The OpenCode package cannot run standalone
+`package.json` `files` ships `index.ts`, `agents.ts`, `bridge.ts` and
+`prompts`. It ships no Python engine, and `prompts/` has no `references/`
+directory although `SKILL.md` tells the orchestrator to load
+`references/pipeline.md` and `references/conversation.md` on demand.
+`bridge.ts` defaults to `<workspace>/latveria/bin`, which a fresh target repo
+does not have. The package registers tools that cannot execute and a procedure
+whose references are missing.
+**Recommendation:** bundle the engine (or declare it as a required workspace dependency and document the copy step), and add the references to `prompts/`.
 
-#### AUD-036 · Low · The board digest can crowd out human feedback in the prompt
-`FileContextProvider` appends the digest before `feedback-*.md` and truncates
-the whole string at `max_chars`; a long digest can cut the most urgent human
-input.
-**Recommendation:** order feedback before the digest, or give each section a
-budget.
+#### LAT-038 · Medium · A workspace `agents/` folder can shadow the bundled Doombots
+`loadAgents` picks the first candidate directory that exists. A target repo
+with its own `agents/` folder (no `latveria-*.md` files) gets zero Doombots
+even though the package bundles all eight.
+**Recommendation:** pick the first directory that actually contains
+`latveria-*.md`, or merge workspace and bundled sets.
 
-#### AUD-037 · Low · Board rate limiting is per caller-supplied author
-The caller controls `--author`, so the limit is advisory. That is fine as an
-anti-spam guard, but it is not a security control.
+#### LAT-039 · Medium · OpenCode state-root resolution diverges from the engine
+`stateRoot()` in `index.ts` only honors `LATVERIA_STATE_ROOT`, not
+`config.json` `state_root` or the `PLUGIN_DATA` fallback. The permission deny
+list can therefore protect a directory the engine does not use.
+**Recommendation:** resolve through a shared helper (or pass the engine's answer in from a `job.py` call).
 
----
+#### LAT-040 · Medium · Floating `@opencode/plugin: latest`
+`package.json` depends on `latest`; `package-lock.json` pins CI, but a fresh
+`npm install` or a publish resolves whatever is current. ADR-0006 says the
+version is "pinned by the lockfile and checked in CI" - only half true, and a
+plugin API drift would appear only at install time.
+**Recommendation:** pin a version range in `package.json`.
 
-### E. Metrics and measurement
+#### LAT-041 · Low · Python 3.10 is claimed but only 3.12 is tested
+README says Python 3.10+, ruff targets 3.10, CI runs 3.12 only. Runtime
+differences (stdlib APIs, f-string parsing, `datetime` behavior) would not be
+caught.
+**Recommendation:** add a 3.10 leg to the matrix or raise the minimum.
 
-#### AUD-038 · Medium · "First-pass gate" is not necessarily round 1
-`metrics.py` takes the first round directory that has a `checks.md`. If round
-1 lacks one and round 2 has it, a round-2 verdict is reported as first-pass.
-**Recommendation:** specifically read `round-1/checks.md`.
+#### LAT-042 · Low · Antigravity validation is a no-op in CI
+The `antigravity-validate` job only runs `agy plugin validate` when `agy`
+exists; on ubuntu-latest it never does. No `agy` is available in this audit
+environment either, so the Antigravity surface is unvalidated right now.
+**Recommendation:** run validation on a runner or machine with the CLI, or
+publish the validation evidence with each release.
 
-#### AUD-039 · Medium · Noise calibration by issue number cannot work in one state root
-`job.py create` refuses a second job for the same issue, so `metrics.py
---noise` will never see repeated runs of one issue within a repo. S0's core
-calibration workflow is therefore impractical as designed.
-**Recommendation:** group by title or a `--group-by` key, or document that
-noise runs need separate state roots / sandbox repos.
+#### LAT-043 · Low · The OpenCode entrypoint is never loaded in CI
+The module-load smoke imports `agents.ts` only. `index.ts` (the actual plugin
+entrypoint) is typechecked but never evaluated, so a top-level import error
+would pass CI.
+**Recommendation:** load `index.ts` in the smoke (with a stub context if needed).
 
-#### AUD-040 · Low · The metrics report is written non-atomically
-`path.write_text` can leave a partial report on a crash.
-**Recommendation:** use `_lib.atomic_write`.
+#### LAT-044 · Low · Manifest fields beyond the documented Antigravity set
+`plugin.json` includes `keywords` and `license`. The project's own transformation plan lists the supported top-level fields and warns that others are dropped. Strict validation could not be re-run here.
+**Recommendation:** re-run `agy plugin validate --strict` at 0.2.0 and drop anything it warns about.
 
-#### AUD-041 · Low · Skipped jobs are not summarized
-Unreadable `job.json` files are skipped with a stderr line but do not appear in
-the summary. Add a skipped count.
+### F. Documentation drift and unimplemented promises
 
----
+#### LAT-045 · Medium · The swarm docs promise controls that do not exist
+`swarm-docs/04` and `06` promise: variant spend cap ($5) enforced by the
+engine and cost tracking, open-PR cap per agent, 8-hour campaign wall clock,
+identical-resubmission refusal, a cap on discarded runs, benchmark tasks and
+board code under protected paths, and "append + fsync" for the board. In the
+code: `variant_budget_usd` is never read, no PR or wall-clock limits exist,
+no refused-tree record exists, the run cap is absent, protected paths omit
+`bench/tasks` and `latveria/core/board.py`, and the board does not fsync.
+A reader of the docs would overestimate the system's guarantees.
+**Recommendation:** implement or explicitly mark each as future work; add a
+"shipped vs planned" status block to `swarm-docs/README.md`.
 
-### F. Cross-platform behavior
+#### LAT-046 · Low · Engine README and DESIGN file trees are stale
+`latveria/README.md` still shows only `job.py`, `gate.py`, `route.py` and one
+test file; `DESIGN.md` §3–§4 likewise lists a subset (no `metrics.py`,
+`forge.py`, `bench.py`, `sandbox.py`, `board.py`, `campaign.py`, `sandbox.py`,
+`cost`, `board`, `variants`, `swarm` commands).
+**Recommendation:** regenerate the trees from `git ls-files`.
 
-#### AUD-042 · Medium · Windows argument splitting keeps quotes
-`checks_argv(config, posix=(os.name != "nt"))` uses `shlex.split(posix=False)`
-on Windows, which preserves quotes inside arguments. A quoted checks command
-can break.
-**Recommendation:** recommend `checks_argv` on Windows, and add a test with a
-quoted argument.
+#### LAT-047 · Low · Plan status documents are stale
+`plan/README.md` still says the working directory is "not yet a git repo" and
+that release is at v0.1.1; `plan/release/marketplace-submission.md` is written
+for 0.1.0; `plan/pilot/PROTOCOL.md` says the pilot has not run while
+`metrics/BASELINE.md` says it is complete.
+**Recommendation:** update the status lines (or date-stamp them as historical).
 
-#### AUD-043 · Low · Path edge cases are untested
-Spaces, long paths, non-ASCII, and drive-letter Docker mounts have no
-coverage. The tests use short temp paths.
+#### LAT-048 · Low · Swarm docs status lines are stale
+`swarm-docs/README.md` says "planning only"; `03-integration-plan.md` says the
+board evidence and benchmark comparison are "pending the pilot" after 0.2.0
+shipped them. The S2 parity claim (`max_variants: 1` behaves like today) is
+not true (LAT-008).
+**Recommendation:** refresh the status blocks at each release.
 
----
+#### LAT-049 · Low · Reference documentation omits shipped commands
+`docs/REFERENCE.md` misses `job.py cost`, `board compact`, `variants clean`,
+`sandbox.py --allow-secret`, and `job.py start/agents/context` details are
+partial. `latveria/README.md` misses even more.
+**Recommendation:** generate the command list from `job.py --help`.
+
+#### LAT-050 · Low · The swarm design's ADRs were never written
+`swarm-docs/03` §13 asks for ADR-0009 (variant naming/promotion), ADR-0010
+(comparative rule), ADR-0011 (benchmark corpus), ADR-0012 (campaign state)
+and ADR-0013 (sandbox profile). Only ADR-0008 exists. `swarm-docs/05`'s
+vocabulary extension was never recorded in `plan/rebrand-map.md` either.
+**Recommendation:** write the missing ADRs (they are the decision record for shipped behavior) or explicitly cancel them.
 
 ### G. Testing and QA
 
-#### AUD-044 · High · No real GitHub integration tests
-All engine tests run with `LATVERIA_DRY_RUN=1`. PR creation, label changes,
-comments, `gh pr merge`, rate limits and auth failures are untested. This is
-the largest functional risk for delivery.
-**Recommendation:** add a `gh` fake (recorded argv/responses) for unit tests,
-and an opt-in integration test against a throwaway repository.
+#### LAT-051 · Medium · The real GitHub paths still have no integration test
+The fake `gh` covers issue view, user, comment and label edits. PR creation,
+`pr ready`, `gh pr merge`, branch deletion, auth failures and rate limits are
+untested; every engine test is dry-run for those paths.
+**Recommendation:** extend the fake to record and assert the PR lifecycle
+argv, and add an opt-in integration test against a throwaway repository.
 
-#### AUD-045 · Medium · No concurrency tests
-Nothing exercises two engine processes at once: locking, slot races, id races
-(AUD-013, AUD-018, AUD-019).
+#### LAT-052 · Medium · Concurrency and crash coverage is thin
+Only two concurrent creates are tested. There is one recovery test per intent
+case (approve, aborted), and LAT-001 shows the build/gate/review cases are
+broken. Slot races, concurrent advance/merge, and crash points (after side
+effect, before event, after event, before save) are untested.
+**Recommendation:** add a crash-point matrix and at least one multi-process test per mutating command.
 
-#### AUD-046 · Medium · No adversarial or fuzz corpus for untrusted inputs
-Parsers of `intake.md`, `checks.md`, review verdicts, board lines, campaign
-JSON and issue text should be fuzzed with malformed and hostile input.
+#### LAT-053 · Low · No type checker or coverage gate; lint is narrow
+CI runs ruff with `E9,F63,F7,F82` only (unused imports, undefined attrs in
+`if TYPE_CHECKING`, etc. pass). No mypy/pyright, no coverage threshold, no
+dependency audit.
+**Recommendation:** widen ruff rule families one at a time (as the config
+comment says), add a coverage gate on `latveria/core` and `latveria/bin`.
 
-#### AUD-047 · Medium · CI lacks lint, type checking and coverage
-`.github/workflows/ci.yml` runs checks on three OSes, the TS typecheck and a
-dry-run smoke. There is no linter, type checker (mypy/pyright), coverage gate
-or dependency audit.
+#### LAT-054 · Low · No dashboard or TypeScript behavior tests
+The dashboard has no JS test harness (LAT-019 would have been caught by one),
+and the OpenCode plugin has typecheck only.
+**Recommendation:** add a small DOM test for the dashboard renderer and unit tests for `agents.ts`/`bridge.ts` helpers.
 
-#### AUD-048 · Medium · No crash-recovery matrix
-There is one recovery test. Crash points (after side effect, before event,
-after event, before save, mid-worktree) are not systematically tested.
+#### LAT-055 · Low · The suite is slow on Windows
+140 tests took 210 s; each engine test builds a git repo and many spawn
+processes. No `slow` markers.
+**Recommendation:** mark the integration tests and allow a fast subset.
 
-#### AUD-049 · Low · The S5 container test is unverified here
-It correctly skips without a Docker daemon, but that leaves the isolation
-claims untested in this environment.
+#### LAT-056 · Low · The Docker sandbox test is skipped here
+`test_sandbox.py` correctly skips without a daemon, but the container isolation claims remain unexecuted in this environment.
+**Recommendation:** run it on a machine with Docker and record the evidence.
 
-#### AUD-050 · Low · The suite is slow on Windows
-~3 minutes at 106 tests, growing with each swarm feature. No `slow` markers.
+#### LAT-057 · Info · The "fuzz" is a fixed-seed smoke test
+`test_robustness.py` feeds random garbage to the board readers and validators. It does not cover every parser (intake headers, checks headers, review verdicts, campaign JSON, issue text, gate JSON) and is not a corpus.
+**Recommendation:** grow it into a corpus of malformed and hostile fixtures per parser.
 
----
+### H. Operations and maintainability
 
-### H. Operations and observability
+#### LAT-058 · Low · `state_root()` still probes on every import
+Every `job.py`, `gate.py`, `route.py` and `sandbox.py` invocation creates the state directory and writes/deletes `.write-probe` before parsing arguments
+(reproduced with `--help`). Read-only commands (`metrics`, `hook`) are the exception. This contradicts the 2026-12-11 audit's claim that it was fixed.
+**Recommendation:** probe once per process only when a write is intended, or cache the resolved root.
 
-#### AUD-051 · Medium · The board grows without bound and is O(n) per operation
-Every post scans all entries (max id, rate limit); every digest scans all
-entries. Long-lived repos will slow agent turns.
-**Recommendation:** retention/archive, a counter file for ids, and an index
-if it grows.
+#### LAT-059 · Low · Schema fields are written but never checked
+`job.json` and `campaign.json` now carry `schema: 1`, but nothing validates
+it and there is no migration path when fields change.
+**Recommendation:** validate `schema` on load and document a migration policy.
 
-#### AUD-052 · Low · `doctor` does not check the new subsystems
-It checks python, git, gh, config, state root and checks. Add data-root
-writability, board readability, swarm config validity, and Docker when the
-sandbox is enabled.
+#### LAT-060 · Low · No retention or backup automation
+Jobs, board archives and campaigns accumulate under `.latveria/` forever. The
+README says to back it up; there is no script, rotation or restore procedure.
+**Recommendation:** add a backup/restore runbook and retention for terminal jobs.
 
-#### AUD-053 · Low · No schema versioning or migration
-`job.json`, `campaign.json` and board entries have no `schema` field. Optional
-fields keep accumulating (variants, winner).
+#### LAT-061 · Low · `doctor` doesn't check everything it could
+It checks python, git, gh presence, config, state/data/board writability,
+swarm config, Docker (when enabled) and the checks command. Missing: `gh auth
+status`, campaign data readability, dashboard reachability, and the
+`checks.ps1` path on Windows.
+**Recommendation:** add those checks.
 
-#### AUD-054 · Low · No campaign/board visibility in the dashboard
-The Command Board still reads jobs only.
+#### LAT-062 · Low · The dashboard shows jobs only
+There is no campaign or board view, which the swarm plan wanted "later".
+**Recommendation:** schedule it or drop the promise.
 
----
-
-### I. Distribution and documentation
-
-#### AUD-055 · Medium · The cloned reference project sits inside the plugin root
-`build-your-first-agent-swarm/` (with its own `.git`) and `swarm-docs/` live at
-the distribution root. `NOTICE` says no third-party code is included; the
-clone is third-party MIT code. Marketplace strict validation may also warn
-about non-component directories.
-**Recommendation:** exclude both from any package bundle (or move the clone
-outside the plugin), keep the MIT attribution if any code is ever reused, and
-run `agy plugin validate --strict` with them present.
-
-#### AUD-056 · Low · `docs/REFERENCE.md` says `protected_jobs`
-The config key is `protected_paths`.
-
-#### AUD-057 · Low · README and vision do not mention the swarm track
-The board, variants, forge, campaigns and sandbox are only described in
-`swarm-docs/` and `docs/REFERENCE.md`.
-
-#### AUD-058 · Low · `metrics/BASELINE.md` references ADR-0008, which does not exist
-Either write ADR-0008 (shared data location) or reword the decision as
-provisional.
+#### LAT-063 · Info · Observability is files-only
+`events.jsonl`, round artifacts and the board are the entire record. There is
+no structured log aggregation or telemetry, which is appropriate for a local
+plugin but limits post-mortems.
 
 ---
 
-## 4. Edge-case catalog
+## 6. Missing factors
+
+Capabilities that do not exist at all (as opposed to being buggy):
+
+- A real GitHub staging/integration loop (PR create/ready/merge, labels, auth,
+  rate limits).
+- A measured noise number for gate pass rate and cost.
+- Automatic token/cost capture from either surface; variant and campaign
+  budgets that can actually bind.
+- Scoped credentials or a credential broker for agents.
+- The sandbox on the delivery path (the gate still runs branch code on the
+  host).
+- Benchmark integration into campaigns: hidden exam wired to the forge, a
+  practice/hidden split with a versioned hash, and task-name scanning.
+- A variant-vs-single-builder benchmark comparison (S2 acceptance criterion
+  #4) and a merged campaign improvement (S4 #1).
+- A `steward` agent (the campaign lane name exists; no agent definition does).
+- Token measurement in the forge (`token_cut` is dead code because checks
+  report no tokens).
+- Open-PR caps, campaign wall-clock limits, and identical-resubmission refusal.
+- Schema migrations.
+- A type checker, coverage gate, and a Python 3.10 CI leg.
+- Dashboard tests, TypeScript behavior tests, and a browser-level XSS test.
+- A campaign/board view in the dashboard.
+- Automated job retention and backup/restore.
+- Marketplace submission and current `agy` validation.
+- ADR-0009 through ADR-0013.
+- Automated Antigravity end-to-end runs (print mode still ends before
+  background subagents finish; the smoke test drove stages manually).
+- Cross-surface behavioral parity tests (only prompt parity exists).
+- Per-lane prompt files (the lane mandate is a table inside the builder prompt).
+
+---
+
+## 7. Edge-case catalog
 
 | # | Scenario | Expected | Current state |
 | :--- | :--- | :--- | :--- |
-| 1 | Empty state root | Clean "no jobs", exit 0 | Works (`metrics`, `status`); `state_root` creates the dir |
-| 2 | Corrupt `job.json` | Clear refusal, no traceback | Works (`load` raises Refused; metrics skips) |
-| 3 | Partial last line in `board.jsonl` | Ignored | Works (`_read_channel` skips bad lines) |
-| 4 | Two `job.py create` at once | One job, one refusal | **Race** (AUD-013) |
-| 5 | Long merge check + another command | Waits for the lock | **Windows fails after ~10 s** (AUD-018) |
-| 6 | Crash after GitHub comment, before WAL | Recoverable | **Invisible to recovery** (AUD-009) |
-| 7 | PR merged by hand while a job runs | Job becomes `merged` on next queue | Works (`cmd_queue`) |
-| 8 | Issue edited instead of commented | Needs-info resumes | **Waits forever** (AUD-014) |
-| 9 | Issue closed while a job runs | Job stops or escalates | Job keeps running; queue only marks it "skip" |
-| 10 | Base branch force-pushed | Job re-syncs or escalates | Merge may fail → escalate; not tested |
-| 11 | Checks hang | Timeout and FAIL | **Hangs forever** (AUD-010) |
-| 12 | Checks modify the worktree | Evidence says dirty | **Not re-checked** (AUD-011) |
-| 13 | Model/surface unavailable | Retry then escalate | No retry in `_lib.run`; `retry` config unused |
-| 14 | Non-ASCII / spaces in paths | Works | Untested on Windows (AUD-043) |
-| 15 | `LATVERIA_STATE_ROOT` read-only | Clear fallback/error | Falls back to `PLUGIN_DATA` or raises (documented) |
-| 16 | Two repos with the same job id | Independent state | Works (per-repo state root) |
-| 17 | Board entry with newlines / fake ids | One quoted line | Works (`one_line` + quoted digest) |
-| 18 | Hostile board entry | Cannot change policy | Quoted; model-level risk remains (AUD-005) |
-| 19 | Variant worktree left by a crash | Recreated or cleaned | Recreated by `-B`-style cleanup in `start`; orphans persist elsewhere (AUD-025) |
-| 20 | Round advances with open variants | Pruned or still promotable | **Evidence lost** (AUD-024) |
-| 21 | Cherry-pick conflict on promotion | Abort, branch unchanged | Works (`--abort` + refusal) |
-| 22 | Forge baseline stale / env changed | Re-measure | Only SHA+argv checked (AUD-026) |
-| 23 | All forge runs invalid | No false merge | Works (`RETRY`, not cached) |
-| 24 | Docker missing / image missing | Clear message or skip | CLI dies clearly; the test skips |
-| 25 | Campaign budget reached mid-round | No new candidates | Enforced on `add`, but from stale spend (AUD-030) |
-| 26 | Candidate job deleted | Cost preserved | **Cost disappears** (AUD-030) |
-| 27 | Disk full during atomic write | Old state intact | `atomic_write` writes tmp then replace; failure raises and leaves the tmp file |
-| 28 | Agent killed mid-turn | Job resumes | `recover` handles stage/file cases; crash matrix missing (AUD-048) |
+| 1 | Corrupt `job.json` | Clean refusal | `job.py` refuses cleanly; `gate/route/forge/sandbox` traceback (LAT-003); `collect.py` crashes (LAT-032) |
+| 2 | Dangling intent in `build` | Escalate to human | **Refused; recover exits 1** (LAT-001, reproduced) |
+| 3 | Malformed `started` timestamp | Show `-` | **Traceback** (LAT-002, reproduced) |
+| 4 | `job.py --help` | No side effects | **Creates the state root** (LAT-058, reproduced) |
+| 5 | Two `job.py create` at once | One job, one refusal | Works (tested) |
+| 6 | `create` concurrent with a locked job command | Both finish | **Possible lock-order deadlock until the 300 s timeout** (LAT-014) |
+| 7 | `variants start` with shipped config | Works when swarm is enabled | **Always refused: max_variants 1 < 2 lanes** (LAT-008) |
+| 8 | Round advances with settled variants | New variants possible | Refused until `variants clean` (LAT-009) |
+| 9 | `gate.py --variant` after a round advance | Evidence in the variant's round | Writes the current round; `select` reads the recorded one (round mismatch) |
+| 10 | Crash during `variants start` | No orphans | Earlier worktrees remain untracked (LAT-010) |
+| 11 | Crash during forge | Cleanup possible | `_forge-wt-*` dirs leak; cleanup ignores them (LAT-011) |
+| 12 | `gh` missing/invalid JSON | One-line error | Traceback (LAT-003) |
+| 13 | PR merged by hand while running | Job becomes merged | Works on the next `queue`/`recover` |
+| 14 | `gh pr merge` succeeded but state lags | Job proceeds | Job stays `merging` until reconcilued (LAT-004) |
+| 15 | Merge gate fails after base merge | Explicit state | Message documents the in-worktree merge; nothing reconciles it (LAT-006) |
+| 16 | Checks hang | Timeout + FAIL | Works: timeout, process-tree kill, `GATE: FAIL` |
+| 17 | Checks rewrite the worktree | Evidence says so | Works (post-run check, tested) |
+| 18 | Protected path changed | Checks never run | Works (tested) |
+| 19 | Base branch force-pushed | Resync or escalate | Merge may fail → escalate; not tested |
+| 20 | Issue edited instead of commented | needs-info resumes | Works (body hash, tested) |
+| 21 | Issue closed while a job runs | Job stops or escalates | Queue only reports `skip`; agents keep running |
+| 22 | Hostile board entry | Cannot change policy | Quoted as data (tested); model-level risk remains |
+| 23 | Board compaction | Ids never repeat | Works (counter, tested) |
+| 24 | Board concurrent appends | Unique ids | Serialized by the engine lock; direct library callers are not |
+| 25 | Sandbox `--env GH_TOKEN` | Refused | Works; `--allow-secret` overrides (tested) |
+| 26 | Sandbox command hangs | Timeout | **No timeout** (LAT-025) |
+| 27 | Bench candidate has a `test_hidden.py` directory | Clear refusal | `copy2` raises (LAT-026 class) |
+| 28 | Bench scores hostile candidate code | Isolated | Runs on the host as the user (LAT-026) |
+| 29 | Dashboard URL with a payload in `jobs` | Rendered as text | **DOM XSS** (LAT-019) |
+| 30 | Target repo has its own `agents/` dir | Bundled Doombots load | **Zero Doombots registered** (LAT-038) |
+| 31 | Config sets `state_root` | OpenCode protects it | **Denies the wrong path** (LAT-039) |
+| 32 | Fresh `npm install` | Reproducible | Resolves `@opencode/plugin@latest` (LAT-040) |
+| 33 | Python 3.10 runtime | Works | Untested in CI (LAT-041) |
+| 34 | Windows quoted `checks_command` | Args split correctly | `shlex(posix=False)` keeps quotes; doctor only warns |
+| 35 | Read-only state root | PLUGIN_DATA fallback | Engine falls back; hook cannot see it (LAT-022) |
+| 36 | Disk full during atomic write | Old state intact | Old state intact; `.tmp` file left behind |
+| 37 | Two `metrics.py --out` at once | One report | Shared `.tmp` name can clobber |
+| 38 | Long merge check + another command | Bounded wait | Waits up to 300 s, then refuses (improved) |
+| 39 | Campaign candidate job deleted | Cost preserved | Works (tested) |
+| 40 | Campaign reaches budget with open candidates | Stops | Stays `running`; `add` refuses; a human must stop it |
 
 ---
 
-## 5. Missing capabilities for a reliable v1
-
-**Correctness and safety**
-
-- [ ] A global engine lock (create, slots, id allocation) (AUD-013).
-- [ ] Timeouts and process-tree kills on every subprocess: gate, forge, sandbox (AUD-010, AUD-028).
-- [ ] Intent → outcome WAL, plus a crash-recovery matrix (AUD-009, AUD-048).
-- [ ] Cost/usage capture from the surface, or remove the budget features (AUD-022).
-- [ ] Path-id validation in every CLI (AUD-004).
-- [ ] Credential denylist in the sandbox (AUD-003).
-- [ ] Non-root sandbox default (AUD-029).
-
-**Trust and enforcement**
-
-- [ ] A real scope boundary for agent credentials (AUD-001, AUD-002).
-- [ ] Sandboxed gate for untrusted branches.
-- [ ] A written threat model for agent prompt injection and secrets.
-
-**Testing**
-
-- [ ] A `gh` fake + an opt-in real-GitHub integration test (AUD-044).
-- [ ] Concurrency tests (AUD-045).
-- [ ] Fuzz/adversarial corpus for all parsers (AUD-046).
-- [ ] Lint, typecheck and coverage in CI (AUD-047).
-- [ ] Docker-executed S5 test on a machine with a daemon (AUD-049).
-
-**Operations**
-
-- [ ] Board/job retention and an id counter (AUD-051).
-- [ ] `doctor` coverage of data root, board, swarm config, Docker.
-- [ ] Schema versions and migrations (AUD-053).
-- [ ] Backup/restore runbook.
-
-**Product surface**
-
-- [ ] OpenCode bridge updated for board/variants/swarm/forge/sandbox (AUD-032).
-- [ ] Shipped lane prompts for variant builders (AUD-031).
-- [ ] Board and campaign visibility in the dashboard.
-- [ ] A mission-file template and a `/latveria swarm` conversation reference.
-
-**Distribution**
-
-- [ ] Exclude the cloned swarm repo and `swarm-docs/` from release bundles (AUD-055).
-- [ ] Re-run the rebrand verification sweep (new docs use "swarm" terms, no prohibited legacy terms).
-
----
-
-## 6. What is solid
+## 8. What is solid
 
 Worth protecting during the fixes:
 
 - **The single-writer invariant.** `job.py` is the only writer of `job.json`,
-  with atomic replace and a validated state machine. The swarm features kept
-  it (`campaign.json` and the board follow the same pattern).
-- **Protected paths.** The gate refuses branches that weaken their own checks.
-- **Quoting untrusted text.** Issue bodies and board entries are quoted as
-  data, never pasted as instructions.
-- **The write-ahead event log and recovery**, even with the ordering gap: the
-  design is right.
-- **Dry-run mode.** It makes the whole pipeline testable without GitHub.
-- **Adapter contracts.** Core is environment-agnostic; surfaces are thin.
+  with atomic replace and a validated state machine. `campaign.json` and the
+  board follow the same pattern.
+- **The gate as a real judge.** Protected-path fail-fast before execution, a
+  timeout with a process-tree kill, a post-run worktree check, commit-bound
+  evidence (`GATE` + `COMMIT`), and refusal of a dirty worktree.
+- **The write-ahead event log.** Intent → outcome → abort is the right
+  design; the gap is in recovery's preconditions (LAT-001), not in the log.
+- **Quoting untrusted text.** Issue bodies, board entries and mission files
+  are rendered as quoted data, never pasted as instructions.
+- **Dry-run mode.** The whole pipeline is testable without GitHub.
+- **The core/adapter seam.** Core is environment-agnostic (enforced by a
+  purity test); surfaces are thin descriptors.
 - **Cross-platform intent.** CI runs Ubuntu, macOS and Windows; the code uses
-  `sys.executable`, list-form subprocesses and a cross-platform lock.
-- **Test breadth.** 106 tests across engine, core, adapters, hooks, parity,
-  metrics, board, forge, sandbox and versions.
-- **The swarm features are disciplined.** Variants and campaigns never bypass
-  the pipeline; the forge refuses protected-path candidates; campaigns end in
-  the human-owned merge gate.
+  `sys.executable`, list-form subprocesses, and a portable lock.
+- **Test breadth and prompt parity.** 140 tests; the OpenCode bundle is
+  byte-compared against the canonical prompts.
+- **The swarm features stay inside the pipeline.** Variants and campaigns never
+  bypass the job state machine; the forge refuses protected-path candidates;
+  campaign merges remain human-owned.
+- **Clean-room and licensing hygiene.** The third-party reference clone is
+  untracked and gitignored; `NOTICE` is accurate; MIT is consistent.
 
 ---
 
-## 7. Prioritized remediation roadmap
+## 9. Prioritized remediation roadmap
 
-### P0 — before the next real issue is processed
+### P0 — before the next unattended run
 
-1. **AUD-001 / AUD-002 / AUD-005** — write the threat model; run the gate and
-   untrusted agents with least privilege (sandbox or scoped credentials); fail
-   fast on protected paths before executing checks.
-2. **AUD-009 / AUD-048** — fix WAL ordering and add the crash matrix.
-3. **AUD-010 / AUD-011 / AUD-028** — timeouts and re-checked evidence everywhere.
-4. **AUD-013 / AUD-018 / AUD-019** — one global engine lock, Windows lock retry.
-5. **AUD-022** — implement cost capture or remove the budget claims.
-6. **AUD-044** — a `gh` fake and an integration harness.
-7. **AUD-004** — job-id validation.
+1. **LAT-001** forced escalation in recovery + tests for every stage.
+2. **LAT-002 / LAT-003** full validation on load and clean CLI error handling.
+3. **LAT-007** one global lock for every transition into a running stage.
+4. **LAT-029** cost capture from the surface, or remove the budget claims.
+5. **LAT-028** measure noise and set the forge margin.
+6. **LAT-017 / LAT-018** protect the evaluator (checks.ps1, core, bench) and move hidden tests out of agent reach.
 
 ### P1 — before v1
 
-8. **AUD-023–025** variant round binding, clean check, verified cleanup.
-9. **AUD-026–027** forge fingerprint and interleaved runs.
-10. **AUD-029 / AUD-003** sandbox user and credential denylist.
-11. **AUD-030** campaign spend persistence.
-12. **AUD-031 / AUD-032** lane prompts and OpenCode bridge parity.
-13. **AUD-038 / AUD-039** metrics correctness and a usable noise workflow.
-14. **AUD-042** Windows quoting.
-15. **AUD-046 / AUD-045 / AUD-047** fuzz, concurrency and CI quality gates.
-16. **AUD-051 / AUD-052 / AUD-053** retention, doctor, schema versions.
+7. **LAT-015 / LAT-016** sandbox the gate or scope credentials; write the threat model.
+8. **LAT-019** dashboard escaping + a DOM test.
+9. **LAT-037 / LAT-038 / LAT-039 / LAT-040** package the engine and references, fix agent shadowing and state-root resolution, pin the dependency.
+10. **LAT-032** fix the pilot collector (or merge it into `metrics.py`).
+11. **LAT-030 / LAT-031** forge fingerprint and process-tree timeout.
+12. **LAT-008 / LAT-009 / LAT-010 / LAT-011** variant lifecycle and cleanup.
+13. **LAT-051 / LAT-052** real GitHub fake coverage, concurrency and crash matrix.
+14. **LAT-053** type checker and coverage gate; widen ruff.
+15. **LAT-021 / LAT-022** permission scope and hook resolution.
+16. **LAT-045** reconcile the swarm docs with shipped behavior.
 
 ### P2 — polish
 
-17. Dashboard escaping (AUD-008), distribution hygiene (AUD-055), docs
-    (AUD-056–058), campaign/dashboard visibility, backup runbook.
+17. LAT-004–006, LAT-012–014, LAT-025–027, LAT-033–036, LAT-041–044,
+    LAT-046–050, LAT-054–057, LAT-058–062.
 
 ---
 
-## 8. Closing assessment
+## 10. Reconciliation with the 2026-12-11 audit
 
-Latveria's architecture is the strong part: a small deterministic core with
-explicit invariants, wrapped by agents instead of ruled by them. The swarm
-track extends that discipline rather than breaking it.
+The earlier audit's remediation table was re-checked against the code:
 
-The weak part is the gap between what the system *promises* and what it
-*enforces*: credentials, retries, costs, timeouts and crash recovery are
-documented more strongly than they are implemented. Closing that gap is
-mostly ordinary engineering (locks, timeouts, validation, fakes, retention),
-not redesign. Do the P0 list, then the pilot data can be trusted.
+- **Confirmed fixed:** path-id validation, protected-path fail-fast, gate
+  timeout and post-run check, create locking, Windows bounded-wait locks,
+  sandbox credential refusal, non-root POSIX sandbox default, forge
+  interleaving/deadline/fingerprint (partially, LAT-030), campaign cost
+  persistence, metrics round-1 first pass, board counter/compaction, corrupt
+  event-log tolerance, prompt bundling, ADR-0008, repo-root clone hygiene.
+- **Partially addressed:** gate executing branch code (LAT-015), credential
+  scope (LAT-016), prompt injection (LAT-020), board scrubbing (LAT-024),
+  process-lifetime locks (LAT-014), cost tracking (LAT-029), Windows quoting,
+  fake-`gh` coverage (LAT-051), concurrency tests (LAT-052), lint/type/coverage
+  (LAT-053), schema versioning (LAT-059).
+- **Not fixed despite the claim:** the state-root write probe on every import
+  (LAT-058, reproduced).
+- **Disputed:** the earlier audit marked dashboard escaping "verified". A
+  concrete unescaped interpolation exists (LAT-019).
+- **Still environment-gated:** the Docker sandbox test (LAT-056).
+- **Still deferred:** slow-test markers (LAT-055), campaign view in the
+  dashboard (LAT-062).
 
 ---
 
-## 9. Remediation status
+## 11. Closing assessment
 
-Implemented on 2026-12-11 in two batches: batch 1 = the P0 items, batch 2 =
-the P1/P2 items. The full suite after batch 2: **136 tests, OK** (1 Docker
-container test skipped because no daemon was available).
+Latveria's architecture remains its strongest part: a small deterministic
+core with explicit invariants, wrapped by agents instead of ruled by them, now
+extended with a board, variants, a comparative forge and campaigns without
+bypassing the state machine. The engine and its tests deserve trust.
 
-| Status | Findings |
-| :--- | :--- |
-| **Fixed** | AUD-003, 004, 009, 010, 011, 012 (documented), 013, 014, 016, 017, 018, 020, 023, 024, 025, 026, 027, 028, 029, 030, 031, 032, 033, 035, 036, 038, 039, 040, 041, 046, 051, 052, 055, 056, 057, 058 |
-| **Verified, no code change** | AUD-008 (the dashboard escapes before formatting; no JS test harness exists to automate it) |
-| **Partially addressed** | AUD-001 (protected-path fail-fast added; full isolation remains opt-in S5), AUD-002 (documented as policy, not enforced), AUD-005/006 (residual risk documented), AUD-019 (locks now wait properly; still held per process), AUD-021 (backup note only), AUD-022 (a `cost` command exists; nothing calls it automatically), AUD-042 (doctor warning; `shlex` behavior unchanged), AUD-043 (id validation and note; path edge cases still untested), AUD-044 (a fake `gh` now covers create/comment/label/queue; no real remote test), AUD-045 (create race and recovery covered; more combinations possible), AUD-047 (ruff in CI; no type checker or coverage gate), AUD-048 (intent/abort and corrupt-log cases covered; the full matrix is not), AUD-053 (schema fields added; no migration path) |
-| **Environment-gated** | AUD-049 (the Docker container test skips without a daemon) |
-| **Deferred** | AUD-050 (test-suite markers), AUD-054 (campaign view in the dashboard) |
-
-Two mechanisms worth noting from the remediation:
-
-- The WAL now records `transition_intent` before side effects and
-  `transition`/`transition_aborted` after, and `recover` escalates a dangling
-  intent instead of ignoring it.
-- The new ruff step in CI immediately caught a Python 3.10 incompatibility
-  (a multi-line f-string expression) that the local 3.14 interpreter accepted.
-  That is exactly the class of bug the lint gate exists for.
-
+What does not yet deserve trust is the outer shell: recovery has a confirmed
+stuck-state path, several advertised swarm limits are inert, the noise number
+that every comparative claim depends on is unmeasured, the OpenCode package
+cannot run standalone, and the evaluator is still partly inside the tree it
+judges. None of this needs a redesign; it needs the P0 list, honest status docs,
+and one real GitHub loop. Do that, and the pilot data becomes something to
+believe.
