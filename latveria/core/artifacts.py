@@ -17,7 +17,7 @@ def read_first_line(path: Path):
 
 def read_header(path: Path) -> dict:
     """KEY: value lines at the top of an artifact, up to the first blank line."""
-    fields = {}
+    fields: dict = {}
     if not path.exists():
         return fields
     for line in path.read_text(encoding="utf-8").splitlines():

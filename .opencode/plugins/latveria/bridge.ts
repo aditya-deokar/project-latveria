@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process"
 import { existsSync } from "node:fs"
 import path from "node:path"
+import { PLUGIN_DIR } from "./paths.ts"
 
 /** Options the Latveria OpenCode plugin accepts from opencode.json(c) or env. */
 export interface BridgeOptions {
@@ -24,6 +25,7 @@ export function engineDir(options: BridgeOptions): string {
     options.engine ? path.resolve(options.engine) : undefined,
     process.env.LATVERIA_ENGINE,
     path.join(options.directory, "latveria", "bin"),
+    path.join(PLUGIN_DIR, "engine", "bin"),
   ].filter((candidate): candidate is string => Boolean(candidate))
 
   for (const dir of candidates) {

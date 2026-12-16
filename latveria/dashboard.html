@@ -332,11 +332,12 @@ function verdictOf(line) {
 async function roundVerdicts(job, n) {
   const key = `${job.id}/${n}`
   if (roundCache.has(key)) return roundCache.get(key)
-  const dir = `${JOBS}${job.id}/round-${n}/`
+  const dir = `${JOBS}${encodeURIComponent(job.id)}/round-${n}/`
   const v = { gate: verdictOf(await fetchFirst(dir + 'checks.md')), reviews: {} }
   if (v.gate === 'PASS') {
     await Promise.all(Object.keys(job.agents?.reviewers || {}).map(async (r) => {
-      v.reviews[r] = verdictOf(await fetchFirst(`${dir}review-${r}.md`))
+      const reviewer = String(r).replace(/[^A-Za-z0-9_-]/g, '')
+      v.reviews[r] = verdictOf(await fetchFirst(`${dir}review-${reviewer}.md`))
     }))
   }
   const settled = v.gate === 'FAIL' ||
@@ -367,8 +368,12 @@ function elapsed(job) {
   return min >= 60 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}m` : `${min}m`
 }
 
-const link = (url, text) =>
-  url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${text}</a>` : `<span>${text}</span>`
+const link = (url, text) => {
+  const safe = /^(https?:\/\/|#|\.{0,2}\/)/i.test(String(url || ''))
+  return url && safe
+    ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(text)}</a>`
+    : `<span>${esc(text)}</span>`
+}
 
 function links(job) {
   const out = [link(job.issue_url, `issue #${job.issue}`)]
@@ -382,7 +387,7 @@ async function humanReason(job) {
   if (reasonCache.has(key)) return reasonCache.get(key)
   let reason = ''
   try {
-    const text = await fetchText(`${JOBS}${job.id}/decision.md`)
+    const text = await fetchText(`${JOBS}${encodeURIComponent(job.id)}/decision.md`)
     const lines = text.split('\n')
     const why = lines.findIndex((l) => /^##\s+Why/i.test(l))
     reason = why >= 0
@@ -412,7 +417,7 @@ function card(job, rounds, reason) {
     ? `<div class="hint">${job.pr ? `merge PR #${job.pr} to approve<br>` : ''}or give feedback: /latveria &lt;anything&gt;${reason ? `<br>${esc(reason)}` : ''}</div>`
     : ''
   return `
-    <article class="card ${live ? 'live' : ''} ${human ? 'human' : ''} ${done ? 'done' : ''} ${job.stage}"
+    <article class="card ${live ? 'live' : ''} ${human ? 'human' : ''} ${done ? 'done' : ''} ${esc(job.stage)}"
              data-job="${esc(job.id)}" tabindex="0">
       <div class="card-top">
         ${live ? '<span class="pulse" aria-label="running"></span>' : ''}
@@ -460,17 +465,23 @@ async function render() {
   $('totals').textContent = `${active} running · $${cost.toFixed(2)} API-equivalent`
 }
 
-async function poll() {
+function setStatus(text, error = false) {
   const status = $('status')
+  status.className = error ? 'status error' : 'status'
+  status.replaceChildren(
+    Object.assign(document.createElement('span'), { className: 'dot' }),
+    document.createTextNode(text),
+  )
+}
+
+async function poll() {
   try {
     jobs = await loadJobs()
     await render()
     if (openJobId) await refreshDrawer()
-    status.className = 'status'
-    status.innerHTML = `<span class="dot"></span>${JOBS} · ${new Date().toLocaleTimeString()}`
+    setStatus(`${JOBS} · ${new Date().toLocaleTimeString()}`)
   } catch (err) {
-    status.className = 'status error'
-    status.innerHTML = `<span class="dot"></span>${esc(err.message)}`
+    setStatus(err.message, true)
   }
 }
 
@@ -485,7 +496,7 @@ async function loadJobs() {
     .map((h) => h.replace(/\/+$/, '').split('/').pop())
     .filter((h) => h && !h.startsWith('.'))
     .sort()
-  return Promise.all(ids.map(async (id) => JSON.parse(await fetchText(`${JOBS}${id}/job.json`))))
+  return Promise.all(ids.map(async (id) => JSON.parse(await fetchText(`${JOBS}${encodeURIComponent(id)}/job.json`))))
 }
 
 // ---- Drawer ----------------------------------------------------------------
@@ -537,7 +548,7 @@ async function refreshDrawer() {
   $('d-title').textContent = job.title
   $('d-links').innerHTML = links(job)
 
-  const base = `${JOBS}${job.id}/`
+  const base = `${JOBS}${encodeURIComponent(job.id)}/`
   const files = sortFiles(await listFiles(base))
   if (!openPath || !files.includes(openPath)) openPath = files[0] || null
 

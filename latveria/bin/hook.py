@@ -9,6 +9,7 @@ Reads the hook event JSON on stdin. Configured from hooks.json.
 """
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -42,7 +43,11 @@ def main() -> int:
         return 0
 
     config = load_config()
-    state = state_root(config, create=False).resolve()
+    # The engine may have fallen back to PLUGIN_DATA/jobs; guard both locations.
+    states = [state_root(config, create=False)]
+    if os.environ.get("PLUGIN_DATA"):
+        states.append(Path(os.environ["PLUGIN_DATA"]) / "jobs")
+    state_keys = [Path(os.path.normcase(str(p.resolve()))) for p in states]
     targets = [
         ENGINE / "config.json",
         ENGINE / "checks.sh",
@@ -61,26 +66,29 @@ def main() -> int:
             continue
 
     base = event.get("cwd") or next(iter(event.get("workspacePaths") or []), None)
+    base = base if isinstance(base, str) else None
     for text in path_strings(event):
         try:
-            candidate = Path(text)
+            candidate = Path(text).expanduser()
             if not candidate.is_absolute() and base:
-                candidate = Path(base) / candidate
+                candidate = Path(base).expanduser() / candidate
             path = candidate.resolve()
         except OSError:
             continue
+        key = Path(os.path.normcase(str(path)))
         # Engine-owned state: job.json and the write-ahead event log only.
         # Agents legitimately write intake/spec/build/review/decision markdown
         # in the same folders, so guarding the whole state root would deadlock
         # the pipeline.
-        if path.name in {"job.json", "events.jsonl"} and state in path.parents:
+        if path.name in {"job.json", "events.jsonl"} and any(root in key.parents for root in state_keys):
             print(json.dumps({
                 "decision": "deny",
                 "reason": f"Latveria protects {path.name}. Change state through the engine, not an agent edit.",
             }))
             return 0
         for target in resolved:
-            if path == target or target in path.parents:
+            target_key = Path(os.path.normcase(str(target)))
+            if key == target_key or target_key in key.parents:
                 print(json.dumps({
                     "decision": "deny",
                     "reason": f"Latveria protects {target}. Change state through the engine, not an agent edit.",

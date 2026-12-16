@@ -21,7 +21,6 @@ scratch directory that is removed afterwards.
 
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -30,12 +29,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from _lib import Refused, die, load_config, read_job, safe_name, state_root  # noqa: E402
+from _lib import Refused, die, load_config, looks_secret, read_job, safe_name, state_root  # noqa: E402
 from latveria.core.sandbox import build_plan, docker_argv, settings  # noqa: E402
 
 CONFIG = load_config()
 STATE = state_root(CONFIG)
-_SECRET_NAME = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)", re.I)
 
 
 def _job(arg: str) -> dict:
@@ -55,7 +53,7 @@ def _job(arg: str) -> dict:
     return read_job(path)
 
 
-def _worktree(job: dict, variant: str) -> Path:
+def _worktree(job: dict, variant: str | None) -> Path:
     if not variant:
         return Path(job["worktree"])
     match = next((v for v in job.get("variants") or [] if v.get("id") == variant), None)
@@ -94,7 +92,7 @@ def main(argv) -> int:
     if len(args) < 2:
         die("sandbox", __doc__.strip())
     for name in env_names:
-        if _SECRET_NAME.search(name) and name not in allowed:
+        if looks_secret(name) and name not in allowed:
             die("sandbox", f"{name} looks like a credential; pass --allow-secret {name} if you really mean it")
 
     job = _job(args[0])

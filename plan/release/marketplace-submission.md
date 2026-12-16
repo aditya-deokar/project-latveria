@@ -1,6 +1,6 @@
-# Marketplace submission package (v0.1.0)
+# Marketplace submission package (v0.2.0)
 
-Status: **prepared, not submitted** (needs `agy` validation and the owner's account details).
+Status: **prepared, not submitted** (needs `agy` validation and the owner's account details). Some version references below are from the 0.1.0 submission draft; the current release is 0.2.0.
 
 ## Manifest fields (`plugin.json`)
 

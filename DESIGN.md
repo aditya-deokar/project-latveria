@@ -45,11 +45,13 @@ latveria/  (repo root = plugin root)
 ├── hooks.json                PreToolUse guard (defense-in-depth)
 ├── latveria/                 runtime engine + dashboard
 │   ├── config.json  checks.sh  checks.ps1  dashboard.html
-│   ├── bin/                  job.py  gate.py  route.py  hook.py  _lib.py
-│   ├── core/                 contracts  state  policy  artifacts
-│   │                         context  engine  recovery  errors
-│   ├── adapters/             antigravity  opencode  cli (+ base)
-│   └── tests/                engine, core, adapters, hook, parity
+│   ├── bin/                  job.py gate.py route.py forge.py metrics.py
+│   │                         bench.py sandbox.py hook.py _lib.py
+│   ├── core/                 contracts state policy artifacts context engine
+│   │                         recovery board campaign sandbox errors
+│   ├── adapters/             antigravity opencode cli (+ base)
+│   └── tests/                engine, core, adapters, hook, board, forge,
+│                             sandbox, metrics, bench, dashboard, parity
 ├── .opencode/                OpenCode surface
 │   ├── opencode.jsonc
 │   └── plugins/latveria/      index.ts  agents.ts  bridge.ts
@@ -71,10 +73,14 @@ latveria/  (repo root = plugin root)
 - **`route.py`** — maps intake's risk (`low|medium|high`) and surfaces
   (`ui|security|none`) to the reviewer/model set and records it in `job.json`.
 - **`config.json`** — concurrency, max rounds, base branch, merge method,
-  labels, routing, surface reviewers, protected paths, ports, optional cost
-  tracking.
+  labels, routing, surface reviewers, protected paths, ports, checks
+  environment allowlist, optional cost tracking.
 - **`checks.sh`** (or a configured `checks_command`) — the repository's own
   tests/lint/typecheck/build.
+- **The swarm and measurement CLIs** in `bin/`: `forge.py` (comparative
+  evidence), `metrics.py` (metrics + check-noise calibration), `bench.py`
+  (benchmark corpus), `sandbox.py` (hardened execution) and `hook.py`
+  (Antigravity guard). Each is a thin CLI over `core/`.
 
 ### 4.1 Core contracts (`latveria/core/`)
 
@@ -165,6 +171,9 @@ Roster and tiers are canonical in `plan/rebrand-map.md` §3:
   worktree mount, a scratch workspace, dropped capabilities and resource
   limits. The engine stays on the host and remains the only state writer and
   merger; the sandbox is an execution surface, not an authority.
+
+The full model - assets, actors, threat catalog and accepted risks - is in
+[`docs/THREAT-MODEL.md`](docs/THREAT-MODEL.md).
 
 ## 8. Distribution
 

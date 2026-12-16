@@ -6,17 +6,23 @@ directly.
 
 ```text
 latveria/
-├── config.json     runtime configuration (labels, routing, concurrency, ...)
+├── config.json     runtime configuration (labels, routing, concurrency, limits)
 ├── checks.sh       this repository's checks (POSIX)
 ├── checks.ps1      this repository's checks (Windows / PowerShell)
 ├── dashboard.html  Command Board (reads job state over HTTP)
 ├── bin/
-│   ├── _lib.py     shared helpers (config, paths, locks, git)
+│   ├── _lib.py     shared helpers (config, paths, locks, git, timeouts, env scrub)
 │   ├── job.py      state machine; the only writer of job.json
 │   ├── gate.py     deterministic quality gate
-│   └── route.py    risk & surface router
-└── tests/
-    └── test_engine.py
+│   ├── route.py    risk & surface router
+│   ├── forge.py    comparative measurement for swarm mode
+│   ├── metrics.py  metrics collector and check-noise calibration
+│   ├── bench.py    benchmark corpus tool
+│   ├── sandbox.py  hardened container execution
+│   └── hook.py     Antigravity PreToolUse guard
+├── core/           environment-agnostic modules (state, policy, board, campaign, ...)
+├── adapters/       surface descriptors (antigravity, opencode, cli)
+└── tests/          the engine, core, adapter, hook, dashboard and parity tests
 ```
 
 Design contract: `DESIGN.md` §4–§5. Plan: `plan/phase-05-runtime-dashboard.md`.
@@ -35,6 +41,8 @@ Worktrees live at `<repo>/.worktrees/<job-id>`; branches are
 
 ## Commands
 
+The full list is in `docs/REFERENCE.md` and `job.py --help`. The core ones:
+
 ```text
 job.py queue                        what `/latveria run` should do with each labeled issue
 job.py create <issue>               new job; prints the job id
@@ -44,19 +52,25 @@ job.py merge <job>                 APPROVE -> sync base, gate, merge the PR
 job.py feedback <job>               needs-human -> build (stdin becomes feedback-<k>.md)
 job.py reject <job>                 waiting -> rejected (stdin becomes rejection.md)
 job.py agents <job> <json>          record the routed inspector set (called by route.py)
+job.py cost <job> <model> <in> <out>  add a priced turn to cost_usd
 job.py sync <job>                   re-derive gate/reviews from the job files
 job.py summary [<job>...]            table: issue, stage, PR, cost, time
 job.py status [<job>] [--json]       machine-readable status
+job.py context <job>                bounded context digest for an agent
 job.py recover [--apply]             reconcile with git/worktree/GitHub
 job.py cleanup                      remove worktrees/branches of finished jobs
+job.py board post|read|search|compact ...
+job.py variants list|start|select|promote|clean <job> ...
+job.py swarm start|status|round|add|sync|pause|resume|stop|report ...
 ```
 
 `<job>` is a job id (`004-dark-mode`) or an issue number (`12`).
 Global flags: `--dry-run` (no GitHub writes or merges), `--surface <name>`.
 
-`gate.py <job> [--merge] [--json] [--checks "<cmd>"]` writes
+`gate.py <job> [--merge] [--variant <id>] [--json] [--checks "<cmd>"]` writes
 `round-N/checks.md`, `checks.log` and `checks.json` (or `merge-checks.*`), and
-exits 0 on PASS, 1 on FAIL, 2 on usage errors.
+exits 0 on PASS, 1 on FAIL, 2 on errors. Checks run with credential-shaped
+environment variables withheld unless `checks_env_allow` names them.
 
 `route.py <job> [--json]` merges `routing[risk]` with every `surface_reviewers`
 entry for the job's surfaces and records the result through `job.py agents`.

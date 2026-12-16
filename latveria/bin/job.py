@@ -48,6 +48,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -95,7 +96,6 @@ from latveria.core.policy import checks_argv  # noqa: E402
 from latveria.core.recovery import reconcile  # noqa: E402
 from latveria.core.state import (  # noqa: E402
     TERMINAL,
-    TRANSITIONS,
     WAITING,
     legal_transition,
     validate_job,
@@ -232,7 +232,7 @@ def pr_state(job: dict) -> str:
 
 # ---- Job files --------------------------------------------------------------
 
-_locks = {}
+_locks: dict[str, object] = {}
 
 
 def job_dir(job_id: str) -> Path:
@@ -702,7 +702,7 @@ def cmd_create(number: str) -> str:
     issue = fetch_issue(int(number))
     require(issue["state"] == "OPEN", f"issue #{number} is {issue['state'].lower()}")
     require(
-        LABELS["queue"] in {l["name"] for l in issue["labels"]},
+        LABELS["queue"] in {entry["name"] for entry in issue["labels"]},
         f"issue #{number} isn't labeled {LABELS['queue']}",
     )
     STATE.mkdir(parents=True, exist_ok=True)
@@ -909,7 +909,8 @@ def cmd_cost(arg: str, model: str, tokens_in: str, tokens_out: str) -> None:
     """Record one agent turn's token usage and add its priced cost to the job."""
     require(CONFIG.get("cost_tracking"), "cost tracking is off: set cost_tracking in latveria/config.json")
     price = (CONFIG.get("prices_usd_per_mtok") or {}).get(model)
-    require(price is not None, f"no price for {model!r}; add it to prices_usd_per_mtok")
+    if price is None:
+        raise Refused(f"no price for {model!r}; add it to prices_usd_per_mtok")
     if isinstance(price, dict):
         price_in, price_out = float(price.get("input", 0)), float(price.get("output", 0))
     else:
@@ -1167,7 +1168,8 @@ def _variants(job: dict) -> list:
 
 def _variant(job: dict, vid: str) -> dict:
     match = next((v for v in _variants(job) if v.get("id") == vid), None)
-    require(match is not None, f"{job['id']}: no variant {vid}")
+    if match is None:
+        raise Refused(f"{job['id']}: no variant {vid}")
     return match
 
 
@@ -1236,37 +1238,55 @@ def cmd_variants(args) -> None:
         require(len(set(lanes)) == len(lanes), "lanes must differ: the same prompt gives the same idea")
         unknown = [lane for lane in lanes if lane not in VARIANT_LANES]
         require(not unknown, f"unknown lane(s) {', '.join(unknown)}; configured: {', '.join(VARIANT_LANES)}")
-        require(not _variants(job), f"{job['id']} already has variants; promote or clean them first")
+        current = [v for v in _variants(job) if v.get("round") == job["round"]]
+        require(not current,
+                f"{job['id']} already has variants for round {job['round']}; promote or clean them first")
         require(
             not git("status", "--porcelain", cwd=job["worktree"]).stdout.strip(),
             "the job worktree has uncommitted changes; commit or discard them before variants start",
         )
         head = git("rev-parse", "HEAD", cwd=job["worktree"]).stdout.strip()
-        job["variants"] = []
-        for k, lane in enumerate(lanes, 1):
-            vid = f"v{k}"
-            branch = f"{job['branch']}-{vid}"
-            worktree = str(REPO / ".worktrees" / f"{job['id']}-{vid}")
-            Path(worktree).parent.mkdir(parents=True, exist_ok=True)
-            if Path(worktree).exists():
-                git("worktree", "remove", "--force", worktree, check=False)
-            git("branch", "-D", branch, check=False)
-            git("worktree", "add", "-b", branch, worktree, head)
-            job["variants"].append({
-                "id": vid, "lane": lane, "agent": f"builder-{job['id']}-{vid}",
-                "branch": branch, "worktree": worktree, "base_sha": head,
-                "round": job["round"], "status": "running", "started": now(), "reason": "",
-            })
+        numbers = [
+            int(v["id"][1:]) for v in _variants(job)
+            if v.get("id", "").startswith("v") and v["id"][1:].isdigit()
+        ]
+        next_number = max(numbers, default=0) + 1
+        job["variants"] = list(_variants(job))
+        created: list[dict] = []
+        try:
+            for lane in lanes:
+                vid = f"v{next_number + len(created)}"
+                branch = f"{job['branch']}-{vid}"
+                worktree = str(REPO / ".worktrees" / f"{job['id']}-{vid}")
+                Path(worktree).parent.mkdir(parents=True, exist_ok=True)
+                if Path(worktree).exists():
+                    git("worktree", "remove", "--force", worktree, check=False)
+                git("branch", "-D", branch, check=False)
+                git("worktree", "add", "-b", branch, worktree, head)
+                variant = {
+                    "id": vid, "lane": lane, "agent": f"builder-{job['id']}-{vid}",
+                    "branch": branch, "worktree": worktree, "base_sha": head,
+                    "round": job["round"], "status": "running", "started": now(), "reason": "",
+                }
+                job["variants"].append(variant)
+                created.append(variant)
+        except Exception:
+            for variant in created:
+                _remove_variant_workspace(variant)
+                job["variants"].remove(variant)
+            raise
         job["variant_winner"] = None
         save(job)
-        for v in job["variants"]:
+        for v in created:
             print(f"{v['id']} {v['lane']}: {v['worktree']}")
 
     elif action == "select":
         require(len(rest) == 1, "variants select takes one job")
         job = sync(resolve(rest[0]))
-        variants = _variants(job)
-        require(variants, f"{job['id']} has no variants")
+        all_variants = _variants(job)
+        require(all_variants, f"{job['id']} has no variants")
+        latest = max(v.get("round", job["round"]) for v in all_variants)
+        variants = [v for v in all_variants if v.get("round", job["round"]) == latest]
         for v in variants:
             evidence = _variant_evidence(job, v)
             require(evidence, f"{v['id']} has no gate evidence: run gate.py {job['issue']} --variant {v['id']}")
@@ -1279,7 +1299,7 @@ def cmd_variants(args) -> None:
         best = ranked[0] if ranked[0]["status"] == "passed" else None
         job["variant_winner"] = best["id"] if best and VARIANT_PICK == "gate" else None
         lines = [
-            f"# Variants: {job['id']} round {job['round']}", "",
+            f"# Variants: {job['id']} round {latest}", "",
             "| Variant | Lane | Gate | Commit | Changed lines | Gate seconds | Status |",
             "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
         ]
@@ -1296,13 +1316,13 @@ def cmd_variants(args) -> None:
             lines.append(f"Promote with `job.py variants promote {job['id']} {best['id']}`.")
         else:
             lines.append("No variant passed the gate. Nothing can be promoted this round.")
-        atomic_write(job_dir(job["id"]) / f"round-{job['round']}" / "variants.md", "\n".join(lines) + "\n")
+        atomic_write(job_dir(job["id"]) / f"round-{latest}" / "variants.md", "\n".join(lines) + "\n")
         save(job)
         _board_engine(
             "build",
             f"{job['id']}: variants selected " + ", ".join(f"{v['id']} {v['lane']} {v['gate']}" for v in variants)
             + (f"; winner {best['id']}" if best and VARIANT_PICK == "gate" else ""),
-            refs=[f"round-{job['round']}/variants.md"], job_id=job["id"],
+            refs=[f"round-{latest}/variants.md"], job_id=job["id"],
         )
         print("\n".join(lines[4:]))
 
@@ -1311,8 +1331,9 @@ def cmd_variants(args) -> None:
         job = sync(resolve(rest[0]))
         variants = _variants(job)
         require(variants, f"{job['id']} has no variants")
-        vid = rest[1] if len(rest) == 2 else job.get("variant_winner")
-        require(vid, "no variant selected: run variants select, or name one")
+        vid = rest[1] if len(rest) == 2 else str(job.get("variant_winner") or "")
+        if not vid:
+            raise Refused("no variant selected: run variants select, or name one")
         winner = _variant(job, vid)
         evidence = _variant_evidence(job, winner)
         require(evidence and evidence.get("verdict") == "PASS",
@@ -1332,6 +1353,8 @@ def cmd_variants(args) -> None:
         winner["status"], winner["reason"] = "promoted", "cherry-picked onto the job branch"
         problems = []
         for v in variants:
+            if v.get("round") != winner.get("round"):
+                continue  # another round's variants are not this promotion's business
             problems += _remove_variant_workspace(v)
             if v["id"] != vid:
                 v["status"], v["reason"] = "pruned", f"{vid} won"
@@ -1486,7 +1509,7 @@ def _maybe_finish(campaign: dict) -> bool:
 
 
 def _campaign_view(campaign: dict) -> dict:
-    counts = {}
+    counts: dict = {}
     for candidate in campaign["candidates"]:
         counts[candidate["status"]] = counts.get(candidate["status"], 0) + 1
     limits = _campaign_limits(campaign)
@@ -1674,7 +1697,7 @@ def cmd_swarm(args) -> None:
                            refs=[candidate["job"]])
         if finished:
             _campaign_note(campaign, "campaign done: budget or rounds reached with nothing open")
-        counts = {}
+        counts: dict = {}
         for candidate in campaign["candidates"]:
             counts[candidate["status"]] = counts.get(candidate["status"], 0) + 1
         print(f"{campaign['id']}: ${campaign['spent_usd']:.2f} of ${campaign['budget_usd']:.2f}; "
@@ -1774,6 +1797,8 @@ def cmd_cleanup() -> None:
             for variant in _variants(job):
                 problems += _remove_variant_workspace(variant)
             print(f"{job['id']}: cleaned" + (f" (problems: {'; '.join(problems)})" if problems else ""))
+    for path in sorted(STATE.glob("_forge-wt-*")):
+        shutil.rmtree(path, ignore_errors=True)
     git("worktree", "prune", check=False)
 
 

@@ -46,9 +46,9 @@ needs-human queue.*
 
 ## Status
 
-Early development (`0.2.0`). The engine, both surface plugins and the test
-suite are in place; Antigravity installation validation and the pilot metrics
-are pending. See [`plan/`](plan/README.md).
+Early development (`0.2.0`). The engine, both surface plugins, the pilot and the
+test suite are in place; Antigravity installation validation and marketplace
+submission are pending. See [`plan/`](plan/README.md) and [`audit.md`](audit.md).
 
 ## Requirements
 
@@ -79,6 +79,8 @@ opencode plugin add latveria-opencode@0.2.0
 
 Or, in this repository, the local plugin at `.opencode/plugins/latveria/` auto-loads.
 It registers `/latveria`, the eight Doombots and the `latveria_*` engine tools.
+The published package bundles the shared Python engine and the skill references;
+a workspace engine at `latveria/bin/` takes precedence when present.
 Optional model-tier mapping: `.opencode/latveria-models.json`
 (`{"pro": "provider/model"}`; absent tiers inherit the session model).
 
@@ -137,6 +139,8 @@ audit and its remediation status are in [`audit.md`](audit.md).
 - Jobs run in isolated worktrees; only the engine may merge or edit job state.
 - Everything runs locally with your own `git`/`gh` credentials; no data is sent
   to Latveria-operated services.
+- What Latveria trusts and what it does not is spelled out in
+  [`docs/THREAT-MODEL.md`](docs/THREAT-MODEL.md).
 
 ## The Latveria model
 

@@ -1,8 +1,10 @@
 """The Antigravity PreToolUse guard denies state/protected edits and stays fail-open."""
 
 import json
+import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -10,12 +12,13 @@ ROOT = Path(__file__).resolve().parents[2]
 HOOK = ROOT / "latveria" / "bin" / "hook.py"
 
 
-def run_hook(event) -> subprocess.CompletedProcess:
+def run_hook(event, env=None) -> subprocess.CompletedProcess:
     return subprocess.run(
         [sys.executable, str(HOOK)],
         input=json.dumps(event),
         capture_output=True,
         text=True,
+        env={**os.environ, **(env or {})},
     )
 
 
@@ -67,6 +70,23 @@ class HookTest(unittest.TestCase):
         res = subprocess.run([sys.executable, str(HOOK)], input="not json", capture_output=True, text=True)
         self.assertEqual(res.returncode, 0)
         self.assertEqual(json.loads(res.stdout), {"decision": "allow"})
+
+    def test_denies_the_plugin_data_fallback_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            event = {
+                "tool_name": "edit_file",
+                "tool_input": {"file_path": str(Path(tmp) / "jobs" / "001-x" / "job.json")},
+            }
+            res = run_hook(event, env={"PLUGIN_DATA": tmp})
+            self.assertEqual(json.loads(res.stdout)["decision"], "deny")
+
+    @unittest.skipUnless(os.name == "nt", "case-insensitive paths are a Windows property")
+    def test_denies_state_edits_with_a_different_case(self):
+        event = {
+            "tool_name": "edit_file",
+            "tool_input": {"file_path": str(ROOT / ".latveria" / "jobs" / "001-x" / "job.json").lower()},
+        }
+        self.assertEqual(json.loads(run_hook(event).stdout)["decision"], "deny")
 
 
 if __name__ == "__main__":

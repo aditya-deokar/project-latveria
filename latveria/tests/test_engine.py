@@ -549,6 +549,49 @@ class EngineTestCase(unittest.TestCase):
         self.assertNotEqual(res.returncode, 0)
         self.assertIn("no gate evidence", res.stderr)
 
+    def test_variants_can_start_again_in_a_later_round(self):
+        self.job_in_build()
+        self.swarm_on(max_variants=2)
+        self.assertEqual(self.engine("variants", "start", "1", "tools", "context").returncode, 0)
+        path = self.job_dir() / "job.json"
+        job = json.loads(path.read_text(encoding="utf-8"))
+        job["round"] = 2
+        path.write_text(json.dumps(job), encoding="utf-8")
+        res = self.engine("variants", "start", "1", "prompt", "failures")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        variants = self.job()["variants"]
+        self.assertEqual([v["id"] for v in variants], ["v1", "v2", "v3", "v4"])
+        self.assertEqual([v["round"] for v in variants], [1, 1, 2, 2])
+        self.assertEqual(self.engine("variants", "clean", "1").returncode, 0)
+
+    def test_variants_max_one_refuses_with_a_clear_message(self):
+        self.job_in_build()
+        self.swarm_on(max_variants=1)
+        res = self.engine("variants", "start", "1", "tools", "context")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("max_variants is 1", res.stderr)
+
+    def test_variants_start_rolls_back_on_failure(self):
+        self.job_in_build()
+        self.swarm_on(max_variants=2)
+        blocker = self.repo / ".worktrees" / "001-dry-run-issue-1-v2"
+        blocker.parent.mkdir(parents=True, exist_ok=True)
+        blocker.write_text("not a worktree", encoding="utf-8")
+        res = self.engine("variants", "start", "1", "tools", "context")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertFalse(self.job().get("variants"))
+        self.assertFalse((self.repo / ".worktrees" / "001-dry-run-issue-1-v1").exists())
+        branches = run_git(self.repo, "branch", "--list", "latveria/*").stdout
+        self.assertNotIn("-v1", branches)
+
+    def test_cleanup_removes_forge_worktrees(self):
+        leftover = self.repo / ".latveria" / "jobs" / "_forge-wt-base-deadbeef"
+        leftover.mkdir(parents=True)
+        (leftover / "x.txt").write_text("x", encoding="utf-8")
+        res = self.engine("cleanup")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertFalse(leftover.exists())
+
     # -- Swarm campaigns ----------------------------------------------------
 
     def campaign(self, cid="c-001"):
@@ -715,6 +758,32 @@ class EngineTestCase(unittest.TestCase):
         self.assertEqual(res.returncode, 1)
         text = (self.job_dir() / "round-1" / "checks.md").read_text(encoding="utf-8")
         self.assertIn("the checks changed the worktree", text)
+
+    def test_gate_withholds_credential_environment(self):
+        marker = self.tmp / "gate-env.json"
+        (self.repo / "latveria" / "envcheck.py").write_text(
+            "import json, os\n"
+            f"open({str(marker)!r}, 'w').write(json.dumps({{'token': os.environ.get('GH_TOKEN'), "
+            "'plain': os.environ.get('LATVERIA_PLAIN')}))\n",
+            encoding="utf-8",
+        )
+        run_git(self.repo, "add", "latveria/envcheck.py")
+        run_git(self.repo, "commit", "-m", "env check")
+        self.build_ready()
+        self.set_config(checks_argv=[sys.executable, "latveria/envcheck.py"])
+        self.env["GH_TOKEN"] = "super-secret-value"
+        self.env["LATVERIA_PLAIN"] = "visible"
+        try:
+            self.assertEqual(self.gate("1").returncode, 0)
+            data = json.loads(marker.read_text(encoding="utf-8"))
+            self.assertIsNone(data["token"])
+            self.assertEqual(data["plain"], "visible")
+            self.set_config(checks_argv=[sys.executable, "latveria/envcheck.py"], checks_env_allow=["GH_TOKEN"])
+            self.assertEqual(self.gate("1").returncode, 0)
+            self.assertEqual(json.loads(marker.read_text(encoding="utf-8"))["token"], "super-secret-value")
+        finally:
+            self.env.pop("GH_TOKEN", None)
+            self.env.pop("LATVERIA_PLAIN", None)
 
     def test_two_creates_make_one_job(self):
         procs = [
@@ -948,6 +1017,75 @@ class EngineTestCase(unittest.TestCase):
         self.assertIn("issue comment 1", calls)
         self.assertIn("issue edit 1 --add-label latveria:needs-info", calls)
 
+    def test_full_pipeline_with_fake_gh_and_a_remote(self):
+        origin = self.tmp / "origin.git"
+        run_git(self.tmp, "init", "--bare", str(origin))
+        run_git(self.repo, "remote", "add", "origin", str(origin))
+        run_git(self.repo, "push", "-u", "origin", "main")
+        env, log = self.fake_gh()
+
+        self.assertEqual(self.run_in(env, "create", "1").returncode, 0)
+        jid = "001-fake-issue"
+        self.write_intake(job_id=jid)
+        self.assertEqual(self.run_in(env, "sync", "1").returncode, 0)
+        self.assertEqual(
+            self.run_in(env, "agents", "1", json.dumps({"reviewers": {"code": "flash"}})).returncode, 0
+        )
+        self.assertEqual(self.run_in(env, "advance", "1", "spec").returncode, 0)
+        self.job_dir(jid).joinpath("spec.md").write_text("# Spec\n", encoding="utf-8")
+        self.assertEqual(self.run_in(env, "advance", "1", "build").returncode, 0)
+
+        job = self.job(jid)
+        worktree = Path(job["worktree"])
+        (worktree / "app.txt").write_text("goodbye\n", encoding="utf-8")
+        run_git(worktree, "add", "app.txt")
+        run_git(worktree, "commit", "-m", "change app")
+        run_git(worktree, "push", "-u", "origin", job["branch"])
+        self.job_dir(jid).joinpath("build.md").write_text(
+            "STATUS: READY\n\n## Summary\n- built\n", encoding="utf-8"
+        )
+
+        self.assertEqual(self.run_in(env, "advance", "1", "gate").returncode, 0)
+        self.assertEqual(self.job(jid)["pr"], 5)
+        self.assertEqual(self.gate("1").returncode, 0)
+        self.assertEqual(self.run_in(env, "advance", "1", "review").returncode, 0)
+        self.job_dir(jid).joinpath("round-1", "review-code.md").write_text(
+            "VERDICT: PASS\n\n## Summary\n- fine\n", encoding="utf-8"
+        )
+        self.assertEqual(self.run_in(env, "sync", "1").returncode, 0)
+        self.assertEqual(self.run_in(env, "advance", "1", "approve").returncode, 0)
+        self.job_dir(jid).joinpath("decision.md").write_text("APPROVE\n\n## Summary\n- ok\n", encoding="utf-8")
+        res = self.run_in(env, "merge", "1")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.job(jid)["stage"], "merged")
+        calls = log.read_text(encoding="utf-8")
+        self.assertIn("pr list --head", calls)
+        self.assertIn("pr merge 5 --merge", calls)
+
+    def test_two_feedbacks_make_one_round(self):
+        self.engine("create", "1")
+        self.write_intake()
+        self.engine("sync", "1")
+        self.route("1")
+        self.engine("advance", "1", "spec")
+        (self.job_dir() / "spec.md").write_text("# Spec\n", encoding="utf-8")
+        self.engine("advance", "1", "build")
+        (self.job_dir() / "build.md").write_text("STATUS: BLOCKED\n\n## Blocked\nneed a call\n", encoding="utf-8")
+        self.assertEqual(self.engine("advance", "1", "needs-human").returncode, 0)
+        script = str(self.repo / "latveria" / "bin" / "job.py")
+        procs = [
+            subprocess.Popen(
+                [sys.executable, script, "feedback", "1"],
+                cwd=self.repo, env=self.env, text=True,
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            )
+            for _ in range(2)
+        ]
+        results = [proc.communicate("go", timeout=120) for proc in procs]
+        self.assertEqual(sorted(proc.returncode for proc in procs), [0, 1], results)
+        self.assertEqual(self.job()["round"], 2)
+        self.assertEqual(len(list(self.job_dir().glob("feedback-*.md"))), 1)
+
     def test_edited_issue_resumes_needs_info(self):
         env, _ = self.fake_gh()
         self.assertEqual(self.run_in(env, "create", "1").returncode, 0)
@@ -1018,9 +1156,11 @@ from pathlib import Path
 
 args = sys.argv[1:]
 log = os.environ.get("FAKE_GH_LOG")
+history = Path(log).read_text(encoding="utf-8").splitlines() if log and Path(log).exists() else []
 if log:
     with open(log, "a", encoding="utf-8") as handle:
         handle.write(" ".join(args) + "\\n")
+merged = any(line.startswith("pr merge") for line in history)
 issue = {"number": 1, "title": "Fake issue", "body": "one", "author": {"login": "octocat"},
          "labels": [{"name": "latveria"}], "state": "OPEN",
          "url": "https://example.invalid/1", "comments": []}
@@ -1031,9 +1171,9 @@ if args[:2] == ["issue", "view"]:
 elif args[:2] == ["issue", "list"]:
     print(json.dumps([{"number": issue["number"], "title": issue["title"]}]))
 elif args[:2] == ["pr", "view"]:
-    print(json.dumps({"state": "OPEN", "isDraft": False}))
+    print(json.dumps({"state": "MERGED" if merged else "OPEN", "isDraft": False}))
 elif args[:2] == ["pr", "list"]:
-    print("[]")
+    print(json.dumps([{"number": 5, "url": "https://example.invalid/pr/5"}]))
 elif args[:2] == ["api", "user"]:
     print("octocat")
 else:

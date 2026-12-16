@@ -23,7 +23,7 @@ TERMINAL = frozenset({"stopped", "done"})
 
 CANDIDATE_STATUSES = ("open", "forged", "merged", "refused", "pruned", "abandoned")
 
-REQUIRED_FIELDS = {
+REQUIRED_FIELDS: dict[str, type | tuple[type, ...]] = {
     "id": str,
     "mission": str,
     "status": str,

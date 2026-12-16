@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import NoReturn
 
 # Make the `latveria` package importable (core lives in latveria/core).
 _CODE_ROOT = Path(__file__).resolve().parents[2]
@@ -57,7 +59,7 @@ def lock_handle(handle, timeout: float | None = None) -> None:
             else:
                 import fcntl
 
-                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)  # type: ignore[attr-defined]
             return
         except OSError:
             if time.monotonic() >= deadline:
@@ -74,7 +76,7 @@ def unlock_handle(handle) -> None:
     else:
         import fcntl
 
-        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)  # type: ignore[attr-defined]
 
 
 def retry_call(fn, attempts: int = 1, backoff: float = 0.0):
@@ -113,6 +115,46 @@ def run(cmd, cwd=None, check=True, env=None):
     return res
 
 
+def run_captured(cmd, cwd=None, timeout=None, env=None):
+    """Run a command, killing the whole process tree when the timeout expires.
+
+    Returns (returncode, combined output, seconds, timed_out). A timed-out run
+    has returncode 124. The tree kill matters: a check that spawns helpers can
+    otherwise keep the pipes open and hang the caller after the timeout.
+    """
+    start = time.monotonic()
+    kwargs = {}
+    if os.name == "nt":
+        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        kwargs["start_new_session"] = True
+    proc = subprocess.Popen(
+        [str(c) for c in cmd],
+        cwd=str(cwd or REPO),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+        **kwargs,
+    )
+    try:
+        out, err = proc.communicate(timeout=timeout)
+        return proc.returncode, (out or "") + (err or ""), round(time.monotonic() - start, 3), False
+    except subprocess.TimeoutExpired:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+        else:
+            import signal
+
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                proc.kill()
+        out, err = proc.communicate()
+        note = f"\n[latveria] timed out after {timeout}s and was killed\n"
+        return 124, (out or "") + (err or "") + note, round(time.monotonic() - start, 3), True
+
+
 def git(*args, cwd=None, check=True):
     return run(["git", *args], cwd=cwd, check=check)
 
@@ -134,7 +176,7 @@ def require(cond, msg):
         raise Refused(msg)
 
 
-def die(prefix: str, msg: str):
+def die(prefix: str, msg: str) -> NoReturn:
     print(f"{prefix}: {msg}", file=sys.stderr)
     sys.exit(1)
 
@@ -217,6 +259,24 @@ class JobLock:
 def has_remote() -> bool:
     remote = git("remote", check=False)
     return "origin" in (remote.stdout or "")
+
+
+_SECRET_NAME = re.compile(r"(^|_)(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)(_|$)", re.I)
+
+
+def looks_secret(name: str) -> bool:
+    """True for credential-shaped environment names (GH_TOKEN, AWS_SECRET_ACCESS_KEY, ...)."""
+    return bool(_SECRET_NAME.search(str(name)))
+
+
+def scrubbed_env(allow=()):
+    """The caller's environment minus credential-shaped names, unless explicitly allowed."""
+    allowed = {str(name).upper() for name in allow}
+    return {
+        name: value
+        for name, value in os.environ.items()
+        if not looks_secret(name) or name.upper() in allowed
+    }
 
 
 def base_ref(config: dict) -> str:

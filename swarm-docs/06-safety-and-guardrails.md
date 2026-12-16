@@ -102,25 +102,15 @@ cannot bind, so the candidate, round and wall-clock caps are the real guards.
 ## 5. Measurement integrity
 
 A swarm without honest measurement is just an expensive random-walk. The
-guards:
+guards, and how much of each is actually shipped (2026-12-17):
 
-- **Practice vs hidden.** Agents only see practice tasks; the hidden exam is
-  run by the forge from the main checkout (`tasks/make_split.py` and
-  `scripts/hidden_tracker.py` in the swarm; our equivalent in
-  [`07-metrics-and-evaluation.md`](07-metrics-and-evaluation.md)).
-- **No task names in the code.** The gate scans for practice task names
-  (`forge/world.py::_gate`). Latveria's benchmark does the same.
-- **Repeat runs.** Never compare single runs. Report pass rate with attempts
-  and the noise estimate.
-- **Discard invalid runs.** Timeouts and infrastructure errors are not
-  results; cap how many can be discarded before the check is declared broken.
-- **Fresh baseline.** Re-measure the base when it is stale or when `main`
-  moved.
-- **Refuse identical resubmissions.** If the exact same diff was refused, it
-  cannot be re-rolled; change the code first (the swarm's `refused_trees`).
-- **No peeking at hidden results** while a campaign is running. The
-  `hidden_tracker`-style process writes them for the record; the steward does
-  not read them mid-campaign.
+- **Practice vs hidden.** `bench.py prepare` never copies hidden tests into the sandbox, and `bench/tasks/*` is now a protected path. A hidden exam wired into the forge is not built yet.
+- **No task names in the code.** Not implemented; the hidden tests are simply absent from the prepared sandbox.
+- **Repeat runs.** The forge runs each side N times and reports pass rate, attempts and a Wilson interval.
+- **Discard invalid runs.** Timeouts and OSErrors are excluded; a cap on how many can be discarded before the check is declared broken is planned.
+- **Fresh baseline.** Re-measured when stale or when the fingerprint changes (command, interpreter, platform, installed packages).
+- **Refuse identical resubmissions.** Not implemented yet.
+- **No peeking at hidden results.** No hidden tracker exists yet.
 
 ---
 

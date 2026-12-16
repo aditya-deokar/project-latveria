@@ -18,12 +18,12 @@ Exit codes: 0 MERGE, 1 REFUSE, 2 RETRY (the check itself broke).
 """
 
 import fnmatch
+import hashlib
 import json
 import math
 import os
 import shutil
 import statistics
-import subprocess
 import sys
 import time
 import uuid
@@ -44,6 +44,7 @@ from _lib import (  # noqa: E402
     load_config,
     now,
     read_job,
+    run_captured,
     safe_name,
     state_root,
 )
@@ -113,14 +114,13 @@ def _stats(runs):
 
 
 def _run_checks(tree, argv, timeout):
-    start = time.monotonic()
     try:
-        res = subprocess.run(argv, cwd=str(tree), capture_output=True, text=True, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        return {"valid": False, "returncode": None, "seconds": round(time.monotonic() - start, 3), "error": "timeout"}
+        code, _, seconds, timed_out = run_captured(argv, cwd=tree, timeout=timeout)
     except OSError as e:
-        return {"valid": False, "returncode": None, "seconds": round(time.monotonic() - start, 3), "error": str(e)[:200]}
-    return {"valid": True, "returncode": res.returncode, "seconds": round(time.monotonic() - start, 3), "error": None}
+        return {"valid": False, "returncode": None, "seconds": 0.0, "error": str(e)[:200]}
+    if timed_out:
+        return {"valid": False, "returncode": None, "seconds": seconds, "error": "timeout"}
+    return {"valid": True, "returncode": code, "seconds": seconds, "error": None}
 
 
 def _checks_in(tree, argv, runs, timeout, deadline=None):
@@ -175,9 +175,30 @@ def _cache_path(sha):
     return STATE / "_forge" / f"base-{sha[:12]}.json"
 
 
+def _package_fingerprint() -> str:
+    """Hash of the installed distribution set: catches dependency drift inside the cache window."""
+    try:
+        from importlib import metadata
+
+        names = sorted(
+            f"{dist.metadata['Name']}=={dist.version}"
+            for dist in metadata.distributions()
+            if dist.metadata["Name"]
+        )
+    except Exception:  # best effort: metadata trouble must never break the forge
+        return "unknown"
+    return hashlib.sha256("\n".join(names).encode("utf-8")).hexdigest()[:16]
+
+
 def _fingerprint(argv) -> dict:
-    """What a cached baseline is only valid for: same command, interpreter, platform."""
-    return {"python": sys.version.split()[0], "platform": sys.platform, "argv": list(argv)}
+    """What a cached baseline is only valid for: same command, interpreter, platform, packages."""
+    return {
+        "python": sys.version.split()[0],
+        "executable": sys.executable,
+        "platform": sys.platform,
+        "packages": _package_fingerprint(),
+        "argv": list(argv),
+    }
 
 
 def _load_baseline(sha, fingerprint):
@@ -290,6 +311,7 @@ def forge(job_id, base, candidate, runs, fresh, as_json) -> int:
     round_path = STATE / job["id"] / f"round-{job['round']}"
     round_path.mkdir(parents=True, exist_ok=True)
 
+    fingerprint = None
     if protected:
         verdict = "REFUSE"
         why = "protected paths changed: " + ", ".join(protected) + "; a branch cannot change what judges it"
@@ -345,6 +367,7 @@ def forge(job_id, base, candidate, runs, fresh, as_json) -> int:
                       "diff_lines": _diff_lines(base_sha, cand_sha)},
         "noise": {"pass_rate": NOISE, "source": "forge.noise_pass_rate (from metrics/BASELINE.md)"},
         "margin": max(MIN_PASS_DELTA, float(NOISE or 0)),
+        "fingerprint": fingerprint,
         "runs": runs,
         "deadline_s": DEADLINE,
         "protected_paths": protected,

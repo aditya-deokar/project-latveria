@@ -45,6 +45,7 @@
   "checks_command": "bash latveria/checks.sh",
   "checks_argv": null,
   "checks_timeout_s": 3600,
+  "checks_env_allow": [],
   "state_root": null,
   "data_root": null,
   "board": {

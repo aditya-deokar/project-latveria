@@ -15,12 +15,28 @@ never guessed.
 import argparse
 import csv
 import json
+import os
 import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_STATE = ROOT / ".latveria" / "jobs"
+
+
+def default_state_root() -> Path:
+    """The engine's state root: env override, then config.json, then the repo default."""
+    override = os.environ.get("LATVERIA_STATE_ROOT")
+    if override:
+        return Path(override)
+    try:
+        config = json.loads((ROOT / "latveria" / "config.json").read_text(encoding="utf-8-sig"))
+        if config.get("state_root"):
+            return Path(config["state_root"])
+    except (OSError, ValueError):
+        pass
+    return ROOT / ".latveria" / "jobs"
+
+
 DEFAULT_LOG = Path(__file__).resolve().parent / "human-log.csv"
 
 
@@ -45,11 +61,60 @@ def load_jobs(state_root: Path) -> list:
         return jobs
     for directory in sorted(state_root.iterdir()):
         manifest = directory / "job.json"
-        if manifest.exists():
+        if not manifest.exists():
+            continue
+        try:
             job = json.loads(manifest.read_text(encoding="utf-8"))
-            job["_dir"] = directory
-            jobs.append(job)
+        except (OSError, ValueError) as e:
+            print(f"collect: skipping {directory.name}: {e}", file=sys.stderr)
+            continue
+        if not isinstance(job, dict) or not job.get("id"):
+            print(f"collect: skipping {directory.name}: no id", file=sys.stderr)
+            continue
+        job["_dir"] = directory
+        jobs.append(job)
     return jobs
+
+
+def round_dirs(directory: Path) -> list:
+    """round-N directories in numeric order (round-10 comes after round-2)."""
+    found = []
+    for path in directory.glob("round-*"):
+        try:
+            found.append((int(path.name.split("-", 1)[1]), path))
+        except (IndexError, ValueError):
+            continue
+    return [path for _, path in sorted(found)]
+
+
+def escalation(job: dict) -> tuple:
+    """(escalated, reason) from the event log, the current stage and decision.md.
+
+    decision.md is not authoritative: a later approver can overwrite an earlier
+    ESCALATE, and the stage can move on after feedback. The event log keeps the
+    fact; decision.md supplies the reason when it still holds it.
+    """
+    transitioned = False
+    try:
+        for line in (job["_dir"] / "events.jsonl").read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if event.get("kind") == "transition" and event.get("to") == "needs-human":
+                transitioned = True
+    except OSError:
+        pass
+    decision = job["_dir"] / "decision.md"
+    line = first_line(decision)
+    escalated = transitioned or job.get("stage") == "needs-human" or line == "ESCALATE"
+    reason = ""
+    if line == "ESCALATE":
+        why = section(decision, "Why")
+        reason = (why.splitlines()[0] if why else "").strip()
+    return escalated, reason
 
 
 def load_human_log(path: Path) -> dict:
@@ -80,7 +145,7 @@ def truthy(value):
 
 def summarize(job: dict, human: dict) -> dict:
     directory = job["_dir"]
-    rounds = sorted(p for p in directory.glob("round-*") if p.is_dir())
+    rounds = round_dirs(directory)
     gate_attempts = sum(1 for r in rounds if (r / "checks.md").exists())
     first = rounds[0] / "checks.md" if rounds else None
     gate_first_pass = bool(first and first.exists() and first_line(first) == "GATE: PASS")
@@ -95,12 +160,7 @@ def summarize(job: dict, human: dict) -> dict:
             if (match.group(1) if match else "invalid") == "CHANGES":
                 rework = True
 
-    decision = directory / "decision.md"
-    escalated = first_line(decision) == "ESCALATE"
-    reason = ""
-    if escalated:
-        why = section(decision, "Why")
-        reason = (why.splitlines()[0] if why else "").strip()
+    escalated, reason = escalation(job)
 
     return {
         "id": job["id"],
@@ -197,6 +257,11 @@ LABELS = {
 }
 
 
+def cell(value) -> str:
+    """One Markdown table cell: no pipes, no newlines."""
+    return str(value).replace("|", "\\|").replace("\n", " ").strip()
+
+
 def render(rows: list, summary: dict) -> str:
     def value(key):
         v = summary[key]
@@ -229,15 +294,19 @@ def render(rows: list, summary: dict) -> str:
         "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
     ]
     for row in rows:
-        lines.append(
-            f"| {row['id']} | #{row['issue']} | {row['stage']} | {row['rounds']}/{row['round_limit']} "
-            f"| {'first-pass' if row['gate_first_pass'] else ('failed' if row['gate_attempts'] else '-')} "
-            f"| {'yes' if row['reviewed'] else '-'}{' (changes)' if row['rework'] else ''} "
-            f"| {'yes' if row['escalated'] else '-'} "
-            f"| {row['human_minutes'] if row['human_minutes'] is not None else 'awaiting data'} "
-            f"| {row['verified'] if row['verified'] is not None else 'awaiting data'} "
-            f"| {row['root_cause'] or '-'} |"
-        )
+        cells = [
+            row["id"],
+            f"#{row['issue']}",
+            row["stage"],
+            f"{row['rounds']}/{row['round_limit']}",
+            "first-pass" if row["gate_first_pass"] else ("failed" if row["gate_attempts"] else "-"),
+            ("yes" if row["reviewed"] else "-") + (" (changes)" if row["rework"] else ""),
+            "yes" if row["escalated"] else "-",
+            row["human_minutes"] if row["human_minutes"] is not None else "awaiting data",
+            row["verified"] if row["verified"] is not None else "awaiting data",
+            row["root_cause"] or "-",
+        ]
+        lines.append("| " + " | ".join(cell(c) for c in cells) + " |")
     if not rows:
         lines.append("| _(no jobs yet)_ | | | | | | | | | |")
     return "\n".join(lines) + "\n"
@@ -245,7 +314,7 @@ def render(rows: list, summary: dict) -> str:
 
 def main(argv) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--state-root", type=Path, default=DEFAULT_STATE)
+    parser.add_argument("--state-root", type=Path, default=default_state_root())
     parser.add_argument("--human-log", type=Path, default=DEFAULT_LOG)
     parser.add_argument("--json", action="store_true", help="print machine-readable output")
     parser.add_argument("--out", type=Path, help="write the markdown report to this file")

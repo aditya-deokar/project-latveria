@@ -7,9 +7,12 @@
 __pycache__/
 *.pyc
 .venv/
+.coverage
+.mypy_cache/
 
 # Node / TypeScript (OpenCode plugin)
 node_modules/
+/.opencode/plugins/latveria/engine/
 
 # Reference clone (third-party, kept out of the repository)
 /build-your-first-agent-swarm/

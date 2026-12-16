@@ -141,7 +141,8 @@ def _stage_seconds(job: dict, events: list) -> dict:
     """Seconds spent in each stage, from the transition events (started -> now)."""
     start = _ts(job.get("started"))
     end = _ts(job.get("ended")) or datetime.now(timezone.utc)
-    spent, stage, since = {}, None, start
+    spent: dict = {}
+    stage, since = None, start
     for event in events:
         if event.get("kind") != "transition":
             continue
@@ -242,7 +243,7 @@ def aggregate(rows: list) -> dict:
 
 def noise_report(rows: list, key: str = "issue") -> list:
     """Spread across repeated runs of the same case: the S0 calibration input."""
-    groups = {}
+    groups: dict = {}
     for row in rows:
         groups.setdefault(row.get(key), []).append(row)
     out = []
@@ -294,7 +295,9 @@ def calibrate(runs: int, as_json: bool, out, checks=None) -> None:
                         "seconds": round(time.monotonic() - start, 3), "error": error})
     valid = [r for r in results if r["valid"]]
     rates = [1.0 if r["returncode"] == 0 else 0.0 for r in valid]
-    seconds = [r["seconds"] for r in valid]
+    seconds: list[float] = [
+        float(r["seconds"]) for r in valid if isinstance(r["seconds"], (int, float))
+    ]
     payload = {
         "command": argv,
         "runs": runs,

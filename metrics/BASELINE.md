@@ -4,8 +4,9 @@ Status: **pilot complete (2026-12-11)** — 5/5 jobs merged across both surfaces
 
 - Protocol: [`plan/pilot/PROTOCOL.md`](../plan/pilot/PROTOCOL.md)
 - Human log: [`plan/pilot/human-log.csv`](../plan/pilot/human-log.csv)
-- Collector: `python latveria/bin/metrics.py` (add `--json`, `--noise`,
-  `--out metrics/REPORT.md`)
+- Collector: `python plan/pilot/collect.py` for the human-log report
+  (`metrics/REPORT.md`); `python latveria/bin/metrics.py` for engine metrics
+  (add `--json`, `--noise`, `--out metrics/REPORT.md`)
 - Pilot repository: `aditya-deokar/latveria-sandbox-smoke` (private throwaway calculator repo)
 - Pilot slate: #1 subtract (Antigravity), #2 README (OpenCode), #3 power (OpenCode), #4 divide (Antigravity), #5 docstrings (OpenCode) — all merged in round 1
 

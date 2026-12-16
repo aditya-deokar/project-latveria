@@ -796,3 +796,23 @@ skipped).
 | LAT-029 | **Partially addressed** | Campaigns enforce candidate (20) and wall-clock (8 h) caps beside the dollar budget; `swarm start` warns when cost tracking is off; the unused `variant_budget_usd` was removed. Automatic surface usage capture is still missing (needs the surface APIs). |
 | LAT-028 | **Addressed for checks** | `metrics.py --calibrate` measures repeated check runs. Measured 3/3 pass, spread 0.0 → `forge.noise_pass_rate` is 0.0. Model-output noise still needs the benchmark; seconds noise was large (SD 148.9 s). |
 | LAT-017, LAT-018 | **LAT-017 fixed; LAT-018 partial** | `protected_paths` now covers `checks.ps1`, core, adapters, `hooks.json` and the benchmark tasks, and the Antigravity hook matches. Hidden tests are still readable from the main checkout; true isolation is an open ADR (noted in `bench/README.md`). |
+
+## 13. P1 remediation (same branch, 2026-12-17)
+
+Second batch. Full suite after P1: **162 tests, OK** (1 Docker test skipped).
+Ruff (widened) and mypy (3.10 target) pass; coverage is 92% with a CI gate at
+88% (the gate is a regression gate over the whole tree - engine logic that runs
+in subprocesses is not counted).
+
+| P1 item | Status | What changed |
+| :--- | :--- | :--- |
+| LAT-015, LAT-016 | **Partially addressed** | `docs/THREAT-MODEL.md` written and linked from DESIGN/README; the gate withholds credential-shaped environment variables (`checks_env_allow` opts back in). A sandboxed gate and scoped credentials remain future work. |
+| LAT-019 | **Fixed** | The dashboard status line is a text node, job fields are escaped, link schemes are restricted, reviewer names are sanitized in URLs; node-based DOM tests were added. |
+| LAT-037–LAT-040 | **Fixed** | The OpenCode package bundles the engine and skill references at pack time (`npm run check-pack`), merges workspace and bundled agents, resolves the state/data roots like the engine, and pins `@opencode/plugin`. |
+| LAT-032 | **Fixed** | Pilot collector: tolerant loads, numeric round order, event-based escalation, state-root resolution, escaped table cells. The selftest covers a corrupt record and a resumed escalation. |
+| LAT-030, LAT-031 | **Fixed** | Forge baseline fingerprints include the interpreter and installed packages; the forge shares the gate's process-tree timeout (a grandchild is proven dead). |
+| LAT-008–LAT-011 | **Fixed** | Variants can start in a later round with unique ids, roll back on a partial start, and promote within their own round; cleanup removes forge worktrees. |
+| LAT-051, LAT-052 | **Partially addressed** | The fake `gh` now covers the full PR lifecycle against a real bare remote, and tests cover a full merge, concurrent feedback, and recovery from every stage. The crash-point matrix and more concurrency cases remain. |
+| LAT-053 | **Partially addressed** | Ruff widened to `E4,E7,E9,F`; mypy added to CI; coverage gate at 88%. `E501` and subprocess coverage remain. |
+| LAT-021, LAT-022 | **Partially addressed** | The plugin resolves state/data roots like the engine and denies board/swarm/campaign state; the hook guards the `PLUGIN_DATA` fallback, normalizes Windows case and expands `~`. Subagent permission inheritance is still unverified. |
+| LAT-045 | **Mostly addressed** | Swarm docs now state what is shipped versus planned; DESIGN, README, REFERENCE and plan status lines were refreshed. |

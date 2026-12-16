@@ -88,7 +88,7 @@ Global flags: `--dry-run`, `--surface <antigravity|opencode|cli>`.
 `routing{risk: {inspector: tier}}`,
 `surface_reviewers{surface: {inspector: tier}}`,
 `protected_paths`, `ports{base,step}`, `checks_command`, `checks_argv`,
-`checks_timeout_s`,
+`checks_timeout_s`, `checks_env_allow`,
 `state_root`, `data_root`, `board{max_len,min_post_gap_s,digest_entries,search_hits,digest_chars}`,
 `swarm{enabled,max_variants,pick,lanes,campaign{budget_usd,max_rounds,max_candidates,max_wall_clock_h,require_human_merge,lanes},sandbox{enabled,image,network,cpus,memory_mb,pids_limit,user}}`,
 `forge{runs,min_pass_delta,max_pass_drop,token_cut,seconds_cut,lines_cut,size_max_seconds_ratio,run_timeout_s,deadline_s,baseline_max_age_s,baseline_keep,noise_pass_rate,size_globs}`,

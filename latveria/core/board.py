@@ -175,7 +175,7 @@ class BoardStore:
         self.root.mkdir(parents=True, exist_ok=True)
         with open(self.channel_path(channel), "a", encoding="utf-8", newline="\n") as handle:
             handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
-        self._write_counter(int(entry["id"].split("-")[1]))
+        self._write_counter(int(str(entry["id"]).split("-")[1]))
         return entry
 
     def compact(self, keep: int = 200) -> dict:

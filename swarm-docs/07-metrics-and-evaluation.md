@@ -4,6 +4,11 @@ How we know whether any of this works. Two scoreboards: one for **delivery**
 (does Latveria deliver well?) and one for **self-improvement** (is the swarm
 making Latveria better?).
 
+> Status (2026-12-17): the definitions, `metrics.py` and the benchmark tool in
+> `bench.py` exist. The hidden exam is not yet wired into the forge, and the only
+> measured noise is the check-noise calibration in `metrics/BASELINE.md`. The
+> protocol below is the target, not a claim that it all runs.
+
 The guiding rule is the vision's: *measure attention saved, not autonomy
 claimed* (`PROJECT_LATVERIA_VISION.md` §7).
 

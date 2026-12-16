@@ -39,12 +39,31 @@ def main() -> int:
         write(jobs / "002-demo-esc" / "decision.md", "ESCALATE\n\n## Why\nThe gate failed twice on a flaky test.\n")
         write(jobs / "002-demo-esc" / "feedback-1.md", "# Feedback 1\n")
 
+        # A corrupt manifest is skipped, not fatal.
+        write(jobs / "003-corrupt" / "job.json", "{not json")
+        # Escalated earlier, resumed, merged later: decision.md now says APPROVE,
+        # so only the event log still proves the escalation.
+        write(jobs / "004-demo-resumed" / "job.json", json.dumps({
+            "id": "004-demo-resumed", "issue": 3, "title": "resumed",
+            "stage": "merged", "round": 2, "round_limit": 3, "pr": 12,
+        }))
+        write(jobs / "004-demo-resumed" / "round-1" / "checks.md", "GATE: PASS\nCOMMIT: 1112222\n")
+        write(jobs / "004-demo-resumed" / "decision.md",
+              "APPROVE\n\n## Summary\n- a later approver overwrote the escalation\n")
+        write(
+            jobs / "004-demo-resumed" / "events.jsonl",
+            json.dumps({"kind": "transition", "from": "review", "to": "needs-human"}) + "\n"
+            + json.dumps({"kind": "transition", "from": "needs-human", "to": "build"}) + "\n"
+            + json.dumps({"kind": "transition", "from": "merging", "to": "merged"}) + "\n",
+        )
+
         log = root / "human-log.csv"
         write(
             log,
             "job_id,issue,surface,pre_estimate_min,human_minutes,interventions,verified,interrupted,recovered,root_cause,notes\n"
             "001-demo-ok,1,opencode,20,12,0,yes,no,no,,clean run\n"
-            "002-demo-esc,2,antigravity,45,25,2,no,yes,no,gate flake,flaky test\n",
+            "002-demo-esc,2,antigravity,45,25,2,no,yes,no,gate flake,flaky test\n"
+            "004-demo-resumed,3,opencode,,5,1,yes,no,no,recovery,resumed after escalation\n",
         )
 
         out = subprocess.run(
@@ -54,13 +73,13 @@ def main() -> int:
         )
         summary = json.loads(out.stdout)["summary"]
         expected = {
-            "jobs_started": 2,
+            "jobs_started": 3,
             "human_intervention_rate": 1.0,
-            "human_minutes_per_delivery": 12.0,
-            "autonomous_completion_rate": 0.5,
-            "first_pass_gate_success_rate": 0.5,
+            "human_minutes_per_delivery": 8.5,
+            "autonomous_completion_rate": 0.333,
+            "first_pass_gate_success_rate": 0.667,
             "rework_rate_after_review": 0.5,
-            "escalation_rate": 0.5,
+            "escalation_rate": 0.667,
             "recovery_rate": 0.0,
             "verified_delivery_rate": 1.0,
             "manual_baseline_minutes": 65,

@@ -80,6 +80,12 @@ class PromptParityTest(unittest.TestCase):
             bundled_skill.read_text(encoding="utf-8").replace("\r\n", "\n"),
             canonical_skill.read_text(encoding="utf-8").replace("\r\n", "\n"),
         )
+        for name in ("pipeline.md", "conversation.md"):
+            self.assertEqual(
+                (OPENCODE / "prompts" / "references" / name).read_text(encoding="utf-8").replace("\r\n", "\n"),
+                (ROOT / "skills" / "latveria" / "references" / name).read_text(encoding="utf-8").replace("\r\n", "\n"),
+                name,
+            )
 
     def test_skill_name_matches_directory(self):
         skill = ROOT / "skills" / "latveria" / "SKILL.md"

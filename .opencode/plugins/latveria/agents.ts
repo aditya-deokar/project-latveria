@@ -1,9 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs"
 import path from "node:path"
-import { fileURLToPath } from "node:url"
-
-/** Directory containing this module (the plugin package root when installed). */
-export const PLUGIN_DIR = path.dirname(fileURLToPath(import.meta.url))
+import { PLUGIN_DIR } from "./paths.ts"
 
 /**
  * Surface-neutral tier per agent. Canonical roster: plan/rebrand-map.md §3.
@@ -67,14 +64,20 @@ export function loadAgents(
     path.join(PLUGIN_DIR, "prompts", "agents"),
     path.join(PLUGIN_DIR, "..", "..", "..", "agents"),
   ]
-  const agentsDir = candidates.find((dir) => existsSync(dir))
-  if (!agentsDir) return []
-  return readdirSync(agentsDir)
-    .filter((file) => file.startsWith("latveria-") && file.endsWith(".md"))
-    .sort()
-    .map((file) => {
+  const found = new Map<string, string>() // file name -> path; earlier candidates win
+  for (const dir of candidates) {
+    if (!existsSync(dir)) continue
+    for (const file of readdirSync(dir)) {
+      if (file.startsWith("latveria-") && file.endsWith(".md") && !found.has(file)) {
+        found.set(file, path.join(dir, file))
+      }
+    }
+  }
+  return [...found.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([file, full]) => {
       const name = file.replace(/\.md$/, "")
-      const markdown = readFileSync(path.join(agentsDir, file), "utf8")
+      const markdown = readFileSync(full, "utf8")
       const tier = AGENT_TIERS[name] ?? "inherit"
       return {
         name,

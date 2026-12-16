@@ -10,10 +10,18 @@
     "index.ts",
     "agents.ts",
     "bridge.ts",
-    "prompts"
+    "paths.ts",
+    "prompts",
+    "engine"
   ],
+  "scripts": {
+    "prepack": "node scripts/bundle-engine.mjs",
+    "check-pack": "node scripts/check-pack.mjs",
+    "test": "node --test plugin.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
   "dependencies": {
-    "@opencode/plugin": "latest"
+    "@opencode/plugin": "^2.5.1"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",
