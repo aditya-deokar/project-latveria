@@ -978,6 +978,65 @@ class EngineTestCase(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertNotIn("Traceback", res.stderr)
 
+    def drive_local_to_approve(self, env, title):
+        """Create a local job (no GitHub) and drive it to the approve stage."""
+        (self.repo / "brief.md").write_text(f"# {title}\n\nChange app.txt.\n", encoding="utf-8")
+        res = self.run_in(env, "create", "--local", "brief.md")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        jid = res.stdout.strip()
+        self.write_intake(job_id=jid)
+        self.assertEqual(self.run_in(env, "sync", jid).returncode, 0)
+        self.assertEqual(
+            self.run_in(env, "agents", jid, json.dumps({"reviewers": {"code": "flash"}})).returncode, 0
+        )
+        self.assertEqual(self.run_in(env, "advance", jid, "spec").returncode, 0)
+        (self.job_dir(jid) / "spec.md").write_text("# Spec\n", encoding="utf-8")
+        self.assertEqual(self.run_in(env, "advance", jid, "build").returncode, 0)
+
+        worktree = Path(self.job(jid)["worktree"])
+        (worktree / "app.txt").write_text("goodbye\n", encoding="utf-8")
+        run_git(worktree, "add", "app.txt")
+        run_git(worktree, "commit", "-m", "change app")
+        (self.job_dir(jid) / "build.md").write_text("STATUS: READY\n\n## Summary\n- built\n", encoding="utf-8")
+        self.assertEqual(self.run_in(env, "advance", jid, "gate").returncode, 0)
+        self.assertEqual(self.gate(jid).returncode, 0)
+        self.assertEqual(self.run_in(env, "advance", jid, "review").returncode, 0)
+        (self.job_dir(jid) / "round-1" / "review-code.md").write_text(
+            "VERDICT: PASS\n\n## Summary\n- fine\n", encoding="utf-8"
+        )
+        self.assertEqual(self.run_in(env, "sync", jid).returncode, 0)
+        self.assertEqual(self.run_in(env, "advance", jid, "approve").returncode, 0)
+        (self.job_dir(jid) / "decision.md").write_text("APPROVE\n\n## Summary\n- ok\n", encoding="utf-8")
+        self.assertEqual(self.run_in(env, "advance", jid, "merging").returncode, 0)
+        return jid
+
+    def test_local_job_runs_and_merges_without_github(self):
+        env, log = self.fake_gh()
+        jid = self.drive_local_to_approve(env, "Local merge")
+        res = self.run_in(env, "merge", jid)
+        self.assertEqual(res.returncode, 0, res.stderr)
+
+        job = self.job(jid)
+        self.assertEqual(job["stage"], "merged")
+        self.assertTrue(job.get("merged_commit"))
+        self.assertTrue(job.get("keep_worktree"))
+        self.assertTrue(Path(job["worktree"]).exists())
+        self.assertIn(job["branch"], run_git(self.repo, "branch", "--list", job["branch"]).stdout)
+        self.assertEqual((self.repo / "app.txt").read_text(encoding="utf-8"), "goodbye\n")
+        self.assertFalse(log.exists(), "a local job must never call gh")
+
+    def test_local_merge_prune_removes_the_branch(self):
+        env, _ = self.fake_gh()
+        jid = self.drive_local_to_approve(env, "Local prune")
+        res = self.run_in(env, "merge", jid, "--prune")
+        self.assertEqual(res.returncode, 0, res.stderr)
+
+        job = self.job(jid)
+        self.assertEqual(job["stage"], "merged")
+        self.assertFalse(job.get("keep_worktree"))
+        self.assertFalse(Path(job["worktree"]).exists())
+        self.assertEqual(run_git(self.repo, "branch", "--list", job["branch"]).stdout.strip(), "")
+
     def fake_gh(self, issue=None):
         fake = self.repo / "fake_gh.py"
         fake.write_text(FAKE_GH, encoding="utf-8")

@@ -1,0 +1,22 @@
+# job.py init in a fresh git repo (main)
+# repo: C:\Users\adity\AppData\Local\Temp\opencode\phase2-demo
+
+copy 32 engine file(s) from C:\Users\adity\Documents\Project Latveria\latveria to C:\Users\adity\AppData\Local\Temp\opencode\phase2-demo\latveria
+wrote config; base_branch main
+gitignore .latveria/, .worktrees/
+recorded engine source C:\Users\adity\Documents\Project Latveria\latveria in C:\Users\adity\AppData\Local\Temp\opencode\phase2-demo\.latveria\engine.json
+state root C:\Users\adity\AppData\Local\Temp\opencode\phase2-demo\.latveria\jobs
+ok   python: 3.14.0
+ok   git: git version 2.43.0.windows.1
+ok   gh: C:\Program Files\GitHub CLI\gh.EXE
+ok   gh auth: github.com
+ok   config.json: 21 keys from C:\Users\adity\AppData\Local\Temp\opencode\phase2-demo\latveria\config.json
+ok   state root: C:\Users\adity\AppData\Local\Temp\opencode\phase2-demo\.latveria\jobs
+ok   data root: C:\Users\adity\AppData\Local\Temp\opencode\phase2-demo\.latveria
+ok   board: 0 entries in C:\Users\adity\AppData\Local\Temp\opencode\phase2-demo\.latveria\board
+ok   swarm config: max_variants 3, lanes tools, context, prompt, failures
+ok   dashboard: C:\Users\adity\AppData\Local\Temp\opencode\phase2-demo\latveria\dashboard.html
+ok   checks.ps1: C:\Users\adity\AppData\Local\Temp\opencode\phase2-demo\latveria\checks.ps1
+ok   checks command: powershell -NoProfile -ExecutionPolicy Bypass -File latveria/checks.ps1
+ok   engine: 32 files match C:\Users\adity\Documents\Project Latveria\latveria
+ok   jobs: 0 job(s)

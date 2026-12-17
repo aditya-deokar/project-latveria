@@ -29,10 +29,11 @@ Quick reference for the shipped surfaces. Canonical names live in
 ## Engine commands (`latveria/bin/job.py`)
 
 ```text
-queue · create <issue> · start <issue> · advance <job> <stage> · resume <job>
-merge <job> · feedback <job> · reject <job> · agents <job> <json> · sync <job>
-summary [<job>...] · status [<job>] [--json] · context <job> · doctor
-recover [--apply] · cleanup
+queue · create <issue> · create --local <brief> · start <issue> · advance <job> <stage> · resume <job>
+merge <job> [--prune] · feedback <job> · reject <job> · agents <job> <json>
+agent-start <job> <stage> <session> · agent-done <job> <stage> · sync <job>
+summary [<job>...] · status [<job>] [--json] · context <job> · init [--source] [--base] [--force] [--sync]
+doctor [--strict] · recover [--apply] · cleanup
 board post <channel> [--job] [--thread] [--kind] [--author] [--ref]   (body on stdin)
 board read <channel> [--limit] [--since] · board search <query> [--channel] [--limit]
 variants list <job> · variants start <job> <lane>... · variants select <job>

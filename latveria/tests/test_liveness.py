@@ -149,5 +149,26 @@ class AgentStateTest(unittest.TestCase):
         self.assertIn(("agent", "done"), [(e["kind"], e.get("action")) for e in self.events()])
 
 
+    def test_summary_and_status_separate_repos(self):
+        other = make_job("002-other")
+        other.update(issue=2, repo="C:\\elsewhere\\project-two")
+        self.write_job(other)
+        first = self.job()
+        first["repo"] = str(ROOT)
+        self.write_job(first)
+
+        res = self.run_job("summary")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn(f"# {ROOT}", res.stdout)
+        self.assertIn("# C:\\elsewhere\\project-two", res.stdout)
+
+        res = self.run_job("status", "--json")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        repos = {j["id"]: j["repo"] for j in json.loads(res.stdout)["jobs"]}
+        self.assertEqual(repos["002-other"], "C:\\elsewhere\\project-two")
+        res = self.run_job("status")
+        self.assertIn("[project-two]", res.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

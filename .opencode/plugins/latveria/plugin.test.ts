@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { loadAgents } from "./agents.ts"
+import { engineDir, engineError } from "./bridge.ts"
 import { dataRoot, stateRoot } from "./paths.ts"
 
 function tempDir(): string {
@@ -64,4 +65,18 @@ test("workspace agent files override the bundled ones by name", () => {
   assert.equal(builder?.description, "local builder")
   assert.equal(builder?.system, "Local body.")
   assert.equal(agents.length, 8)
+})
+
+test("the engine error names every searched path and the fix", () => {
+  const candidates = ["C:/project/latveria/bin", "C:/plugin/engine/bin"]
+  const message = engineError(candidates).message
+  for (const candidate of candidates) assert.ok(message.includes(candidate), candidate)
+  for (const hint of ["Fix:", "LATVERIA_ENGINE", "init"]) assert.ok(message.includes(hint), hint)
+})
+
+test("the engine dir prefers the workspace copy", () => {
+  const directory = tempDir()
+  mkdirSync(path.join(directory, "latveria", "bin"), { recursive: true })
+  writeFileSync(path.join(directory, "latveria", "bin", "job.py"), "")
+  assert.equal(engineDir({ directory }), path.join(directory, "latveria", "bin"))
 })

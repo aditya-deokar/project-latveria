@@ -7,6 +7,16 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+
+- `job.py init`: installs the engine into a project (runtime files, config, `.gitignore` excludes), detects the base branch, records the engine source and file hashes in `.latveria/engine.json`, and runs `doctor`. `job.py doctor` now warns about engine drift (`--strict` fails) and `init --sync` restores it.
+- `job.py create --local <brief.md>`: a GitHub-free local job (no issue, no `gh`), completed by merging its branch locally; `merge --prune` removes the branch and worktree afterwards.
+
+### Changed
+
+- Job state records the repository that owns it; `summary`, `status`, `queue`, `doctor` and the Command Board separate jobs from different repos in a shared state root.
+- Engine code resolves from `LATVERIA_ENGINE`, then the project's `latveria/`, then the running engine, so the engine can run against a project before it is installed there.
+
 ## [0.3.0] - 2026-12-17
 
 ### Added

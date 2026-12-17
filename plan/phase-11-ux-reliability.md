@@ -2,7 +2,7 @@
 
 **Milestone:** post-0.3.0 hardening · **Effort:** L · **Depends on:** PR #4 (`0.3.0`) merged · **Serves:** the 2026-12-17 real-job report from `broll-maker/velora` (14 items)
 
-**Status:** ◐ Phase 1 complete (truthful liveness, 2026-12-17); Phase 2 next
+**Status:** ◐ Phases 0–2 complete (evidence, truthful liveness, init/local mode; 2026-12-17); Phase 3 next
 
 **Branch:** `ux-reliability-2026-12-17` · **Release:** `0.4.0`
 
@@ -215,12 +215,14 @@ before any fix lands, so the final PR can show the difference.
 
 ### Workstreams
 
-- [ ] **W1 — `job.py init` (`latveria/bin/job.py`).**
-  - `job.py init [--source DIR] [--base BRANCH] [--force] [--sync] [--no-doctor] [--dry-run]`
-  - Requires a git work tree. Copies only the runtime engine
-    (`bin/`, `core/`, `config.json`, `checks.sh`, `checks.ps1`, `dashboard.html`,
-    `README.md`) into `<repo>/latveria/`; skips the copy when the source is the
-    destination.
+- [x] **W1 — `job.py init` (`latveria/bin/job.py`).**
+  - `job.py init [--source DIR] [--base BRANCH] [--force] [--sync] [--no-doctor]`
+    (the global `--dry-run` previews it). Implemented as written, with the
+    runtime corrected to `bin/`, `core/`, `adapters/`, `__init__.py`, config,
+    checks, dashboard and README (the first attempt omitted `adapters/` and
+    failed to import).
+  - Requires a git work tree. Copies only the runtime engine into
+    `<repo>/latveria/`; skips the copy when the source is the destination.
   - Detects `base_branch`: `git symbolic-ref --short refs/remotes/origin/HEAD`
     (strip `origin/`), else `main`, else `master`, else the current branch.
   - Writes `.latveria/` and `.worktrees/` into `.gitignore` once (no duplicates).
@@ -230,15 +232,16 @@ before any fix lands, so the final PR can show the difference.
     `checks.ps1` is present.
   - Runs `doctor` at the end unless `--no-doctor`; `init` is idempotent and says
     what it did.
-- [ ] **W2 — Drift detection in `doctor` (UX-04).**
+- [x] **W2 — Drift detection in `doctor` (UX-04).**
   - Compare the copied engine with `engine.json`; report
-    `warn engine: 4 file(s) differ from <source> (run job.py init --sync)` with
+    `warn engine: N file(s) differ from <source> (run job.py init --sync)` with
     the first five names. `doctor --strict` promotes the warning to a failure.
-  - `init --sync` re-copies runtime files (never `config.json`) and refreshes the
-    manifest.
+  - `init --sync` re-copies runtime files from the recorded source (never an
+    existing `config.json`) and refreshes the manifest; a plain `init` never
+    re-baselines drift.
   - Test: init a temp repo, edit one copied file, assert `doctor` warns and
     `--strict` fails; `init --sync` restores and the next doctor is clean.
-- [ ] **W3 — Actionable engine-not-found (`bridge.ts`, `plugin.test.ts`).**
+- [x] **W3 — Actionable engine-not-found (`bridge.ts`, `plugin.test.ts`).**
   - Keep every searched path, add the fix:
     ```text
     Latveria engine not found. Looked in:
@@ -249,47 +252,65 @@ before any fix lands, so the final PR can show the difference.
     ```
   - Test asserts every candidate appears, plus `Fix:`, `LATVERIA_ENGINE` and
     `init`.
-- [ ] **W4 — Local jobs (`create --local`, UX-06).**
+- [x] **W4 — Local jobs (`create --local`, UX-06).**
   - `job.py create --local <brief.md>` and
     `job.py create --local --title "<t>" --body "<b>"` (or `--body-file`).
   - Brief format: the first `# ` heading is the title, the rest is the body;
-    no heading → first non-empty line is the title. Documented in the README.
+    no heading → first non-empty line is the title. Relative paths resolve
+    against the repo. Documented in the README.
   - Build the issue-shaped record in memory (no `gh`), mark
-    `"local": true`, `"issue": 0`, `repo` (Phase 2 W5), and write `issue.md` +
-    `job.json`. The duplicate-issue check is skipped for local jobs; the job id
-    is the identity.
+    `"local": true`, `"issue": 0`, `repo`, and write `issue.md`,
+    `local-issue.json` + `job.json`. The duplicate-issue check is skipped for
+    local jobs; the job id is the identity.
   - GitHub side effects in `advance` (`comment`, `label`, `notify_needs_human`,
     `pr_state`) are skipped for local jobs. `operator()` falls back to the git
-    user. A failing `gh` shim on `PATH` proves zero GitHub calls in tests.
+    user. A fake `gh` via `LATVERIA_GH` logs calls; the test asserts zero.
   - Local completion: at `approve`, `job.py merge <id>` merges the branch into
-    the base branch in the main checkout (requires a clean tree), then marks the
-    job merged. The branch/worktree are kept unless `--prune` (same rule as
-    UX-11). `LATVERIA_DRY_ISSUE_FILE` remains supported but is documented as
-    legacy.
-- [ ] **W5 — Repo identity in state (UX-07).**
+    the base branch in the main checkout (requires a clean tracked tree), then
+    marks the job merged. The branch/worktree are kept unless `--prune`.
+    `LATVERIA_DRY_ISSUE_FILE` remains supported; the README points at local
+    jobs instead.
+- [x] **W5 — Repo identity in state (UX-07).**
   - Record `"repo": str(REPO)` in every new job at create (and local jobs).
   - `summary`: group by repo with a heading when more than one known repo is
-    present; foreign rows get `*` and a footnote. `status`: text appends
-    `[<repo name>]` for foreign jobs; `--json` includes `repo`.
+    present (the current repo first). `status`: text appends `[<repo name>]`
+    for foreign jobs; `--json` includes `repo`.
   - `queue`: one stderr warning when foreign jobs are present.
-  - `doctor`: reports the state root, whether it is an env override, and
-    `N job(s) from other repos`.
+  - `doctor`: reports the state root, whether it is an env override, and the
+    job/repo counts.
   - Dashboard: repo filter chips when more than one repo is present; each card
-    carries `data-repo`; unknown (`repo` missing) is "unrecorded", not foreign.
+    carries a repo tag; unknown (`repo` missing) stays unrecorded, not foreign.
   - Test with two fake repos sharing one `LATVERIA_STATE_ROOT`.
 
 ### Exit criteria
 
-- [ ] A fresh git repo goes from no Latveria to `doctor` OK with one `init`.
-- [ ] Editing a copied engine file makes `doctor` warn; `init --sync` fixes it.
-- [ ] The plugin error names every searched path and a fix command.
-- [ ] A local brief creates a job with no `gh` on `PATH` and completes locally
-  through merge.
-- [ ] `summary`, `status` and the board show two repos sharing a state root
+- [x] A fresh git repo goes from no Latveria to `doctor` OK with one `init`.
+- [x] Editing a copied engine file makes `doctor` warn; `init --sync` fixes it.
+- [x] The plugin error names every searched path and a fix command.
+- [x] A local brief creates a job with no `gh` call and completes locally
+  through merge (default keeps the branch; `--prune` removes it).
+- [x] `summary`, `status` and the board show two repos sharing a state root
   without mixing them up.
-- [ ] Screenshots/logs: `after/03-init.log`, `after/04-doctor-drift.log`,
-  `after/05-engine-error.txt`, `after/06-local-job.log`,
-  `after/07-foreign-repos.png`.
+- [x] Screenshots/logs: `after/08-init.log`, `after/09-doctor-drift.log`,
+  `after/10-engine-error.txt`, `after/11-local-job.log`,
+  `after/12-foreign-repos.jpeg`, `after/13-foreign-repos-filtered.jpeg`.
+
+### Execution evidence (2026-12-17)
+
+- Full suite: `python -m unittest discover -s latveria/tests -p "test_*.py"` →
+  **Ran 185 tests, OK (skipped=1)** (the Docker sandbox test).
+- `python -m unittest latveria.tests.test_init` → 7 tests OK.
+- `python -m unittest latveria.tests.test_engine.EngineTestCase.test_local_job_runs_and_merges_without_github ...test_local_merge_prune_removes_the_branch`
+  → 2 tests OK; the fake `gh` log is never written.
+- `python -m unittest latveria.tests.test_liveness` → 9 tests OK (including
+  the two-repo summary/status case).
+- Dashboard: 19 node tests pass; plugin: 6 tests pass; `tsc` clean.
+- `init` on a fresh repo copies 32 runtime files, detects `master`/`main`,
+  writes the excludes and manifest, and `doctor` passes. Drift: warn (exit 0)
+  → strict FAIL (exit 1) → `init --sync` → clean.
+- `python -m ruff check latveria` clean; `python -m mypy --no-incremental`
+  clean.
+- Index: `plan/evidence/ux-reliability-2026-12-17/after/README.md`.
 
 ---
 

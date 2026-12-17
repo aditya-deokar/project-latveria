@@ -240,6 +240,22 @@
   }
   footer .gold { color: var(--gold); }
 
+  .repos {
+    display: flex; gap: 8px; flex-wrap: wrap; padding: 0 32px; margin-top: 12px;
+  }
+  .repos:empty { display: none; }
+  .repo {
+    font-family: var(--mono); font-size: 11px; padding: 4px 10px; border-radius: 999px;
+    border: 1px solid var(--line); background: var(--panel); color: var(--muted); cursor: pointer;
+  }
+  .repo:hover { border-color: var(--gold); }
+  .repo.on { border-color: var(--gold); color: var(--gold); }
+  .repo-tag {
+    font-family: var(--mono); font-size: 9.5px; color: var(--faint);
+    border: 1px solid var(--line); border-radius: 4px; padding: 0 5px;
+    max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+
   .campaigns {
     display: flex; gap: 10px; flex-wrap: wrap; padding: 0 32px; margin-top: 16px;
   }
@@ -281,6 +297,7 @@
   <div class="status" id="status">connecting…</div>
 </header>
 <div id="banner"></div>
+<section class="repos" id="repos"></section>
 <section class="campaigns" id="campaigns"></section>
 <main class="board" id="board"></main>
 <footer>
@@ -352,6 +369,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
 
 let jobs = []
 let lastRender = ''
+let lastRepos = ''
 const roundCache = new Map()   // "<job>/<n>" -> verdicts of a settled round
 const reasonCache = new Map()   // "<job>" -> needs-human reason
 let openJobId = null
@@ -476,6 +494,34 @@ function counts(list) {
   }
 }
 
+// ---- Repos -----------------------------------------------------------------
+
+let repoFilter = PARAMS.get('repo') || 'all'
+
+function repoOf(job) {
+  return String(job.repo || '')
+}
+
+function shortRepo(repo) {
+  return String(repo).replace(/[\\/]+$/, '').split(/[\\/]/).pop() || String(repo)
+}
+
+function repos(list) {
+  return [...new Set(list.map(repoOf).filter(Boolean))].sort()
+}
+
+function filterJobs(list, filter) {
+  return filter === 'all' ? list : list.filter((job) => repoOf(job) === filter)
+}
+
+function repoChips(list, filter) {
+  const known = repos(list)
+  if (known.length < 2) return ''
+  const chip = (value, label) =>
+    `<button class="repo ${value === filter ? 'on' : ''}" data-repo-filter="${esc(value)}">${esc(label)}</button>`
+  return [chip('all', 'All repos'), ...known.map((repo) => chip(repo, shortRepo(repo)))].join('')
+}
+
 const link = (url, text) => {
   const safe = /^(https?:\/\/|#|\.{0,2}\/)/i.test(String(url || ''))
   return url && safe
@@ -507,7 +553,7 @@ async function humanReason(job) {
   return reason
 }
 
-function card(job, rounds, reason, now = Date.now()) {
+function card(job, rounds, reason, now = Date.now(), showRepo = false) {
   const agent = agentOf(job)
   const running = Boolean(agent)
   const idle = isIdle(job)
@@ -538,6 +584,7 @@ function card(job, rounds, reason, now = Date.now()) {
       <div class="card-top">
         ${running ? '<span class="pulse" aria-label="running"></span>' : ''}
         <span class="num">${esc(num)} · ${esc(slug.join('-'))}</span>
+        ${showRepo && job.repo ? `<span class="repo-tag" title="${esc(job.repo)}">${esc(shortRepo(job.repo))}</span>` : ''}
         ${flag}
       </div>
       <p class="feature">${esc(job.title)}</p>
@@ -552,7 +599,10 @@ function card(job, rounds, reason, now = Date.now()) {
 async function render() {
   const problems = []
   const cards = new Map(COLUMNS.map((c) => [c, []]))
-  for (const job of jobs) {
+  if (repoFilter !== 'all' && !repos(jobs).includes(repoFilter)) repoFilter = 'all'
+  const shown = filterJobs(jobs, repoFilter)
+  const multi = repos(jobs).length > 1
+  for (const job of shown) {
     if (!STAGES.has(job.stage)) {
       problems.push(`Job ${job.id} has unknown stage "${job.stage}"`)
       continue
@@ -560,7 +610,7 @@ async function render() {
     const rounds = []
     for (let n = 1; n <= job.round; n++) rounds.push(roundRow(job, n, await roundVerdicts(job, n)))
     const reason = await humanReason(job)
-    cards.get(COLUMNS.find((c) => c.stages.includes(job.stage))).push(card(job, rounds, reason))
+    cards.get(COLUMNS.find((c) => c.stages.includes(job.stage))).push(card(job, rounds, reason, Date.now(), multi))
   }
   // Newest first within a column.
   const html = COLUMNS.map((c) => `
@@ -572,6 +622,11 @@ async function render() {
       ${cards.get(c).reverse().join('') || '<div class="empty">—</div>'}
     </section>`).join('')
   const banner = problems.map((p) => `<div class="banner">${esc(p)}</div>`).join('')
+  const chips = repoChips(jobs, repoFilter)
+  if (chips !== lastRepos) {
+    lastRepos = chips
+    $('repos').innerHTML = chips
+  }
   if (html + banner !== lastRender) {
     lastRender = html + banner
     $('board').innerHTML = html
@@ -766,6 +821,12 @@ function closeDrawer() {
 
 document.addEventListener('click', (e) => {
   if (e.target.closest('a')) return
+  const repoEl = e.target.closest('[data-repo-filter]')
+  if (repoEl) {
+    repoFilter = repoEl.dataset.repoFilter
+    lastRender = ''
+    return render()
+  }
   const copyEl = e.target.closest('[data-copy]')
   if (copyEl) {
     navigator.clipboard?.writeText(copyEl.dataset.copy).catch(() => {})

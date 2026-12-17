@@ -32,8 +32,24 @@ def _repo() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def _engine(repo: Path) -> Path:
+    """Engine code: LATVERIA_ENGINE, else the project's copy, else this script's.
+
+    Code and state are separate: a project without an engine still has its own
+    `.latveria/jobs`, while the engine can run from the plugin or another repo
+    (that is what `job.py init` copies from).
+    """
+    override = os.environ.get("LATVERIA_ENGINE")
+    if override:
+        return Path(override).resolve()
+    local = repo / "latveria"
+    if (local / "bin" / "job.py").exists():
+        return local
+    return Path(__file__).resolve().parents[1]
+
+
 REPO = _repo()
-ENGINE = REPO / "latveria"
+ENGINE = _engine(REPO)
 LOCK_TIMEOUT = float(os.environ.get("LATVERIA_LOCK_TIMEOUT", "300"))
 
 

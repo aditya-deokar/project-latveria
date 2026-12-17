@@ -239,3 +239,34 @@ test("campaigns read from an explicit data root", async () => {
   await context.loadCampaigns()
   assert.deepEqual(urls, ["/data/swarm/"])
 })
+
+// ---- Repos -----------------------------------------------------------------
+
+test("repo helpers group and filter", () => {
+  const context = load()
+  const jobs = [
+    { id: "1", repo: "C:/a/one" },
+    { id: "2", repo: "C:/a/one" },
+    { id: "3", repo: "D:/b/two" },
+    { id: "4" },
+  ]
+  assert.equal(context.repos(jobs).join("|"), "C:/a/one|D:/b/two")
+  assert.equal(context.filterJobs(jobs, "D:/b/two").length, 1)
+  assert.equal(context.filterJobs(jobs, "all").length, 4)
+  assert.equal(context.shortRepo("C:/a/one"), "one")
+})
+
+test("repo chips escape and mark the filter", () => {
+  const context = load()
+  const out = context.repoChips([{ repo: "<img>" }, { repo: "ok" }], "ok")
+  assert.ok(!out.includes("<img>"), out)
+  assert.ok(out.includes("&lt;img&gt;"), out)
+  assert.ok(out.includes('class="repo on"'), out)
+})
+
+test("a card shows its repo only when asked", () => {
+  const context = load()
+  const job = jobLike({ repo: "C:/work/velora" })
+  assert.ok(!context.card(job, [], "", NOW).includes("repo-tag"))
+  assert.ok(context.card(job, [], "", NOW, true).includes("velora"))
+})

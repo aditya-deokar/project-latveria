@@ -1,0 +1,4 @@
+Latveria engine not found. Looked in:
+  - C:/project/latveria/bin
+  - C:/plugin/engine/bin
+Fix: set LATVERIA_ENGINE (or the plugin "engine" option) to a folder containing job.py, or run "python latveria/bin/job.py init" in the project.

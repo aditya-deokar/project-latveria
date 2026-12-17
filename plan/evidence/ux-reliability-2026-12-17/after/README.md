@@ -30,3 +30,18 @@ $env:LATVERIA_STATE_ROOT = "$env:TEMP\opencode\latveria-ux-demo\jobs"
 python latveria/bin/job.py agent-start 002-editor-focus-safe-panels intake ses_demo002
 python latveria/bin/job.py agent-done 002-editor-focus-safe-panels intake --session ses_demo002
 ```
+
+## Phase 2 (init, drift, local jobs, repo identity)
+
+| Artifact | What it shows | Issue |
+| :--- | :--- | :--- |
+| `08-init.log` | `init` in a fresh repo: 32 runtime files, detected base branch, gitignore excludes, manifest, then all `doctor` checks pass. | UX-04 |
+| `09-doctor-drift.log` | After editing a copied file: `doctor` warns (exit 0), `doctor --strict` fails (exit 1), `init --sync` restores from the recorded source, `doctor` is clean again. | UX-04 |
+| `10-engine-error.txt` | The bridge error lists both searched paths and the fix (`LATVERIA_ENGINE`, plugin option or `init`). | UX-05 |
+| `11-local-job.log` | `create --local` with a failing `gh` shim first on `PATH` (never called), the recorded job fields, and both local-merge tests passing. | UX-06 |
+| `12-foreign-repos.jpeg` | The board with jobs from `velora` and `Project Latveria`: repo filter chips and a repo tag per card. | UX-07 |
+| `13-foreign-repos-filtered.jpeg` | Clicking the `velora` chip leaves only velora's jobs. | UX-07 |
+
+Notes: the demo's `repo` fields were set for the screenshots (the fixture does
+not assign repositories). `09` runs inside a throwaway git repo; the paths in
+the log are that repo.

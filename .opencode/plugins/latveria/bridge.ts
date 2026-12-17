@@ -19,22 +19,32 @@ export interface RunResult {
   stderr: string
 }
 
-/** Resolve the Latveria engine directory or explain how to point at it. */
-export function engineDir(options: BridgeOptions): string {
-  const candidates = [
+/** Candidate engine directories, most specific first. */
+export function engineCandidates(options: BridgeOptions): string[] {
+  return [
     options.engine ? path.resolve(options.engine) : undefined,
     process.env.LATVERIA_ENGINE,
     path.join(options.directory, "latveria", "bin"),
     path.join(PLUGIN_DIR, "engine", "bin"),
   ].filter((candidate): candidate is string => Boolean(candidate))
+}
 
+/** The dead end, made actionable: every searched path and the fix. */
+export function engineError(candidates: string[]): Error {
+  return new Error(
+    `Latveria engine not found. Looked in:\n${candidates.map((c) => `  - ${c}`).join("\n")}\n` +
+      `Fix: set LATVERIA_ENGINE (or the plugin "engine" option) to a folder containing job.py, ` +
+      `or run "python latveria/bin/job.py init" in the project.`,
+  )
+}
+
+/** Resolve the Latveria engine directory or explain how to point at it. */
+export function engineDir(options: BridgeOptions): string {
+  const candidates = engineCandidates(options)
   for (const dir of candidates) {
     if (existsSync(path.join(dir, "job.py"))) return dir
   }
-  throw new Error(
-    `Latveria engine not found (looked in: ${candidates.join(", ")}). ` +
-      `Set LATVERIA_ENGINE or the plugin "engine" option to the latveria/bin directory.`,
-  )
+  throw engineError(candidates)
 }
 
 export function pythonBin(options: BridgeOptions): string {

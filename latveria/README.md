@@ -39,6 +39,20 @@ Design contract: `DESIGN.md` §4–§5. Plan: `plan/phase-05-runtime-dashboard.m
 Worktrees live at `<repo>/.worktrees/<job-id>`; branches are
 `latveria/<job-id>`. Both are gitignored.
 
+## Install into a project
+
+```bash
+python latveria/bin/job.py init            # copy the engine, write config, excludes, then doctor
+python latveria/bin/job.py init --sync     # restore drift from the recorded source
+python latveria/bin/job.py doctor --strict # drift is a failure, not a warning
+```
+
+`init` targets `LATVERIA_REPO` or the current git root. It detects the base
+branch, records the engine source and file hashes in `.latveria/engine.json`
+and never overwrites an existing `config.json` (it fills missing keys only;
+`--force` overwrites). Engine code resolves from `LATVERIA_ENGINE`, else the
+project's `latveria/`, else the engine running the script.
+
 ## Backup and restore
 
 Runtime state lives under `.latveria/` (jobs, board, campaigns); worktrees live
@@ -64,9 +78,11 @@ The full list is in `docs/REFERENCE.md` and `job.py --help`. The core ones:
 ```text
 job.py queue                        what `/latveria run` should do with each labeled issue
 job.py create <issue>               new job; prints the job id
+job.py create --local <brief.md>     new job from a local brief: no GitHub, no fixture
 job.py start <issue>                create if needed, then report the stage
 job.py advance <job> <stage>        move a job, or refuse with the reason
-job.py merge <job>                 APPROVE -> sync base, gate, merge the PR
+job.py merge <job> [--prune]        APPROVE -> sync base, gate, merge the PR
+                                    (local job: merge the branch; --prune deletes it)
 job.py feedback <job>               needs-human -> build (stdin becomes feedback-<k>.md)
 job.py reject <job>                 waiting -> rejected (stdin becomes rejection.md)
 job.py agents <job> <json>          record the routed inspector set (called by route.py)
@@ -77,6 +93,9 @@ job.py sync <job>                   re-derive gate/reviews from the job files
 job.py summary [<job>...]            table: issue, stage, PR, cost, time
 job.py status [<job>] [--json]       machine-readable status
 job.py context <job>                bounded context digest for an agent
+job.py init [--source DIR] [--base BRANCH] [--force] [--sync] [--no-doctor]
+                                    install the engine into this project
+job.py doctor [--strict]            check the toolchain, config, state root and engine drift
 job.py recover [--apply]             reconcile with git/worktree/GitHub
 job.py cleanup                      remove worktrees/branches of finished jobs
 job.py board post|read|search|compact ...
