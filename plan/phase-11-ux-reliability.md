@@ -2,7 +2,7 @@
 
 **Milestone:** post-0.3.0 hardening · **Effort:** L · **Depends on:** PR #4 (`0.3.0`) merged · **Serves:** the 2026-12-17 real-job report from `broll-maker/velora` (14 items)
 
-**Status:** ☐ Planned (no code written yet)
+**Status:** ◐ Phase 0 complete (before evidence captured 2026-12-17); fixes not started
 
 **Branch:** `ux-reliability-2026-12-17` · **Release:** `0.4.0`
 
@@ -68,25 +68,28 @@ before any fix lands, so the final PR can show the difference.
 
 ### Workstreams
 
-- [ ] **W1 — Demo state generator.** Add `latveria/tests/fixtures/ux_demo.py`:
+- [x] **W1 — Demo state generator.** Add `latveria/tests/fixtures/ux_demo.py`:
   writes a throwaway state root with three jobs and matching events:
   - `001-merged` — `merged`, ended, worktree gone;
   - `002-idle-intake` — `intake`, `stage_since` 24 minutes ago, no agent;
   - `003-live-build` — `build`, current agent session `ses_demo003`.
-  It prints the state root; it never calls GitHub.
-- [ ] **W2 — Serve and capture the before state.**
-  `python -m http.server 8765` from the repo root, open
-  `http://127.0.0.1:8765/latveria/dashboard.html?jobs=<state>/` in the browser
-  tool, click each card open, and screenshot:
-  - `before/01-board-lies-running.png` (green intake card, footer "1 running");
-  - `before/02-footer-count.png`;
-  - `before/03-drawer.png`.
-- [ ] **W3 — Capture the non-visual claims.** In the same run record:
+  It prints the state root; it never calls GitHub. Guarded by
+  `latveria/tests/test_ux_demo.py`.
+- [x] **W2 — Serve and capture the before state.**
+  `python -m http.server 8791` from the demo root, open
+  `http://127.0.0.1:8791/dashboard.html?jobs=/jobs/` in the in-app browser,
+  click each card open, and screenshot:
+  - `before/01-board-lies-running.jpeg` (green intake card, footer "2 running");
+  - `before/02-footer-count.jpeg`;
+  - `before/03-drawer.jpeg`.
+- [x] **W3 — Capture the non-visual claims.** In the same run record:
   - the server log showing `GET /swarm/ 404` repeating every 2 s
     (`before/04-404-spam.log`);
-  - `opencode api GET /api/session` output proving no intake child session
-    exists (`before/05-no-session.json`);
-  - `job.py create` refusing without `LATVERIA_DRY_ISSUE_FILE`
+  - `opencode session list` versus `opencode api GET /api/session`, showing
+    child sessions are hidden from the CLI (`before/05-session-list.txt`,
+    `before/05-child-sessions.json`);
+  - `job.py create` in dry-run without a fixture (a generic invented issue) and
+    with the hand-written `LATVERIA_DRY_ISSUE_FILE` JSON
     (`before/06-dry-run-fixture.log`);
   - `job.py resume` prose output (`before/07-resume-prose.log`);
   - `job.py doctor` from a foreign repo showing the inherited state root
@@ -94,9 +97,25 @@ before any fix lands, so the final PR can show the difference.
 
 ### Exit criteria
 
-- [ ] Every item in the traceability table has a before artifact or an explicit
+- [x] Every item in the traceability table has a before artifact or an explicit
   note that it is a code-only claim.
-- [ ] `before/README.md` indexes the artifacts with one line each.
+- [x] `before/README.md` indexes the artifacts with one line each.
+
+### Execution evidence (2026-12-17)
+
+- Generator run: `python latveria/tests/fixtures/ux_demo.py --root "$env:TEMP\opencode\latveria-ux-demo"`;
+  `job.py status` and `job.py summary` load all three jobs at 0.3.0.
+- `python -m unittest latveria.tests.test_ux_demo`: Ran 1 test, OK.
+- Screenshots are JPEG exports from the in-app browser (the external browse
+  relay was `paired-offline`); port 8765 was occupied, so the board was served
+  on 8791. No mockups.
+- `04-404-spam.log`: six `GET /swarm/ 404` lines from 12:26:03 to 12:26:13.
+- `05-child-sessions.json`: API 50 sessions / 37 children; CLI 21 sessions /
+  0 children. The historical "job 002 had no session" fact cannot be replayed.
+- `08-foreign-state-root.log`: `doctor` reports
+  `ok state root: …\repo-a\.latveria\jobs` while run inside `repo-b`, and every
+  other check passes.
+- Index: `plan/evidence/ux-reliability-2026-12-17/before/README.md`.
 
 ---
 

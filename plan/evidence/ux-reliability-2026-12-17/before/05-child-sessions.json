@@ -1,0 +1,71 @@
+{
+  "claim": "child sessions are hidden from `opencode session list`; only the API shows them with parentID",
+  "api_command": "opencode api GET /api/session",
+  "api_total": 50,
+  "api_child_sessions": 37,
+  "cli_command": "opencode session list",
+  "cli_listed": 21,
+  "cli_listed_that_have_a_parent": 0,
+  "example_parent": {
+    "id": "ses_d7fe56e9affemFw334EXBfgfz6",
+    "title": "Latveria editor UX overhaul"
+  },
+  "example_children": [
+    {
+      "id": "ses_d7f680973ffeEhqEblYDkseGkJ",
+      "parentID": "ses_d7fe56e9affemFw334EXBfgfz6",
+      "title": "Final approval gate"
+    },
+    {
+      "id": "ses_d7f89502cffeKWIRFck3i05Hl9",
+      "parentID": "ses_d7fe56e9affemFw334EXBfgfz6",
+      "title": "UX review round 1"
+    },
+    {
+      "id": "ses_d7fca0451ffekn4VRCWR8qPunD",
+      "parentID": "ses_d7fe56e9affemFw334EXBfgfz6",
+      "title": "Spec for editor clarity slice"
+    },
+    {
+      "id": "ses_d7fd31c57ffe80rQoqHI1uBG95",
+      "parentID": "ses_d7fe56e9affemFw334EXBfgfz6",
+      "title": "Latveria intake for editor job"
+    },
+    {
+      "id": "ses_d7fb52586ffeG990LCMe7CBth3",
+      "parentID": "ses_d7fe56e9affemFw334EXBfgfz6",
+      "title": "Build round 1 for editor job"
+    },
+    {
+      "id": "ses_d7fda5ffcffev0XSwtX4MrAcMV",
+      "parentID": "ses_d7fe56e9affemFw334EXBfgfz6",
+      "title": "Inventory editor UX friction"
+    },
+    {
+      "id": "ses_d7f751043ffeQGsHu56do1q1nj",
+      "parentID": "ses_d7fe56e9affemFw334EXBfgfz6",
+      "title": "UX review round 2"
+    },
+    {
+      "id": "ses_d7f751091ffek2XjYcYW7MAtOM",
+      "parentID": "ses_d7fe56e9affemFw334EXBfgfz6",
+      "title": "Code review round 2"
+    },
+    {
+      "id": "ses_d7f75103fffezAPS1m7WGdsiSo",
+      "parentID": "ses_d7fe56e9affemFw334EXBfgfz6",
+      "title": "UI review round 2"
+    },
+    {
+      "id": "ses_d7f89504cffeF756ZmFoyjcr4l",
+      "parentID": "ses_d7fe56e9affemFw334EXBfgfz6",
+      "title": "Code review round 1"
+    },
+    {
+      "id": "ses_d7f895019ffeFsKOaHByShcF2k",
+      "parentID": "ses_d7fe56e9affemFw334EXBfgfz6",
+      "title": "UI review round 1"
+    }
+  ],
+  "note": "The specific claim that job 002 had no session is historical and cannot be replayed here; this shows the visibility mechanism the report hit."
+}

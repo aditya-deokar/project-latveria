@@ -1,0 +1,4 @@
+# job.py resume on an intake job with no agent
+# state root: C:\Users\adity\AppData\Local\Temp\opencode\latveria-ux-demo\jobs
+
+002-editor-focus-safe-panels: intake -> respawn latveria-intake

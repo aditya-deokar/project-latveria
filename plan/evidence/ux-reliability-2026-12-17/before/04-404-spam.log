@@ -1,0 +1,11 @@
+# Dashboard campaign polling with no swarm campaign (captured 10s window)
+# server: python -m http.server 8791 --directory <demo>
+# board:  http://127.0.0.1:8791/dashboard.html?jobs=/jobs/
+# The dashboard polls /swarm/ every 2s even though no campaign exists.
+
+::ffff:127.0.0.1 - - [17/Dec/2026 12:26:03] "GET /swarm/ HTTP/1.1" 404 -
+::ffff:127.0.0.1 - - [17/Dec/2026 12:26:05] "GET /swarm/ HTTP/1.1" 404 -
+::ffff:127.0.0.1 - - [17/Dec/2026 12:26:07] "GET /swarm/ HTTP/1.1" 404 -
+::ffff:127.0.0.1 - - [17/Dec/2026 12:26:09] "GET /swarm/ HTTP/1.1" 404 -
+::ffff:127.0.0.1 - - [17/Dec/2026 12:26:11] "GET /swarm/ HTTP/1.1" 404 -
+::ffff:127.0.0.1 - - [17/Dec/2026 12:26:13] "GET /swarm/ HTTP/1.1" 404 -
