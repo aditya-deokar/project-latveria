@@ -46,6 +46,8 @@
   "checks_argv": null,
   "checks_timeout_s": 3600,
   "checks_env_allow": [],
+  "worktree_setup_argv": [],
+  "worktree_setup_timeout_s": 600,
   "state_root": null,
   "data_root": null,
   "board": {

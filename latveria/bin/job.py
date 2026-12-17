@@ -22,12 +22,15 @@ Usage:
   job.py agent-done <job> <stage> [--session <id>]   clear it (refuses a mismatch)
   job.py cost <job> <model> <tokens-in> <tokens-out>   add a priced turn to cost_usd
   job.py sync <job>                refresh reviews, gate from the job's files
-  job.py resume <job>              print the next action for the job's stage
+  job.py resume <job>              alias of next
+  job.py next <job> [--json]       the exact agent, header and command for the job's stage
   job.py summary [<job>...]         table of jobs: issue, stage, PR, cost, time
   job.py status [<job>] [--json]    machine-readable status
   job.py context <job>             bounded context digest for an agent
   job.py init [--source DIR] [--base BRANCH] [--force] [--sync] [--no-doctor]
                                    install the engine into this project and run doctor
+  job.py dashboard [--host H] [--port N] [--no-open]
+                                   serve the board and state on localhost
   job.py doctor [--strict]          check python/git/gh/config/state-root/checks/engine drift
   job.py recover [--apply]          reconcile state with git/worktree/GitHub (vision §5.8)
   job.py cleanup                   remove worktrees/branches of finished jobs
@@ -82,6 +85,7 @@ from _lib import (  # noqa: E402
     require,
     retry_call,
     run,
+    run_captured,
     safe_name,
     state_root,
 )
@@ -439,6 +443,28 @@ def create_worktree(job: dict) -> None:
         git("fetch", "origin", BASE)
     Path(job["worktree"]).parent.mkdir(parents=True, exist_ok=True)
     git("worktree", "add", "-b", job["branch"], job["worktree"], base)
+
+
+def run_worktree_setup(job: dict, worktree: str, log_name: str = "worktree-setup.log"):
+    """Run worktree_setup_argv in a fresh worktree; record it, never block the job."""
+    argv = list(CONFIG.get("worktree_setup_argv") or [])
+    if not argv:
+        return None
+    timeout = float(CONFIG.get("worktree_setup_timeout_s") or 600)
+    env = {**os.environ, "LATVERIA_REPO": str(REPO), "LATVERIA_JOB": job["id"]}
+    code, output, seconds, timed_out = run_captured(argv, cwd=worktree, timeout=timeout, env=env)
+    log = job_dir(job["id"]) / log_name
+    atomic_write(
+        log,
+        f"$ {' '.join(str(a) for a in argv)}\n\nworktree: {worktree}\n"
+        f"exit: {code}{' (timed out)' if timed_out else ''} in {seconds}s\n\n{output}",
+    )
+    record = {"code": code, "log": str(log), "timed_out": timed_out, "seconds": seconds}
+    ARTIFACTS.append_event(job["id"], {"kind": "worktree_setup", "worktree": worktree, **record})
+    if timed_out or code != 0:
+        why = "timed out" if timed_out else f"exited {code}"
+        print(f"job: worktree setup {why} in {worktree} (not blocking); see {log}", file=sys.stderr)
+    return record
 
 
 def notify_needs_human(job: dict, d: Path) -> None:
@@ -1033,10 +1059,16 @@ def cmd_merge(arg: str, prune: bool = False) -> None:
         print(f"{job['id']}: needs-human: {why.splitlines()[0]}")
 
     if DRY_RUN:
-        job["_dry_pr_state"] = "MERGED"
         dry_log(f"simulated merge of PR #{job['pr']}")
+        if not prune:
+            print(f"{job['id']}: would merge PR #{job['pr']} (dry run)")
+            print(f"  would remove worktree {job['worktree']}")
+            print(f"  would delete branch {job['branch']}")
+            print("  keeping both; pass --prune to delete them")
+            return
+        job["_dry_pr_state"] = "MERGED"
         apply_transition(sync(job), "merged")
-        print(f"{job['id']}: merged PR #{job['pr']} (dry run)")
+        print(f"{job['id']}: merged PR #{job['pr']} (dry run, pruned)")
         return
 
     try:
@@ -1076,12 +1108,23 @@ def cmd_merge(arg: str, prune: bool = False) -> None:
 
 def cmd_advance(arg: str, stage: str) -> None:
     """Advance one job. The slot decision and the move share one lock."""
+    created = False
     with JobLock(ENGINE_LOCK):
         job = sync(resolve(arg))
         if job["stage"] in WAITING and stage not in TERMINAL | WAITING:
             require_slot(job["id"])
+        created = job["stage"] == "intake" and stage == "spec"
         job = apply_transition(job, stage)
     print(f"{job['id']}: {job['stage']} (round {job['round']})")
+    if created:
+        # Outside the engine lock: an install can take minutes and must not
+        # block every other job's transitions.
+        record = run_worktree_setup(job, job["worktree"])
+        if record is not None:
+            with JobLock(ENGINE_LOCK):
+                fresh = load(job["id"])
+                fresh["worktree_setup"] = record
+                save(fresh)
 
 
 def cmd_feedback(arg: str, text: str) -> None:
@@ -1173,24 +1216,84 @@ def elapsed(job: dict) -> str:
     return f"{minutes // 60}h{minutes % 60:02d}m" if minutes >= 60 else f"{minutes}m"
 
 
-RESUME_ACTIONS = {
-    "intake": "respawn latveria-intake",
-    "spec": "respawn latveria-spec",
-    "build": "spawn a new latveria-builder told it is resuming",
-    "gate": "run gate.py",
-    "review": "spawn only the inspectors whose review file is missing",
-    "approve": "respawn latveria-approver",
-    "merging": "run job.py merge",
-    "needs-info": "advance to intake if the author replied",
-    "needs-human": "wait for a human: merge the PR or give feedback",
-    "merged": "nothing to do",
-    "rejected": "nothing to do",
+# What to do next, per stage: (agent, action, engine command).
+NEXT_STEPS = {
+    "intake": ("latveria-intake", "spawn latveria-intake with the header below; then advance "
+               "spec (or needs-info / rejected)", "python latveria/bin/job.py advance {id} spec"),
+    "spec": ("latveria-spec", "spawn latveria-spec with the header below",
+             "python latveria/bin/job.py advance {id} build"),
+    "build": ("latveria-builder", "spawn or continue latveria-builder with the header below",
+              "python latveria/bin/job.py advance {id} gate"),
+    "gate": (None, "run the gate", "python latveria/bin/gate.py {id}"),
+    "review": ("inspectors", "spawn only the inspectors whose review file is missing",
+               "python latveria/bin/job.py advance {id} approve"),
+    "approve": ("latveria-approver", "spawn latveria-approver with the header below",
+                "python latveria/bin/job.py advance {id} merging"),
+    "merging": (None, "merge the branch", "python latveria/bin/job.py merge {id}"),
+    "needs-info": (None, "advance to intake if the author replied",
+                   "python latveria/bin/job.py advance {id} intake"),
+    "needs-human": (None, "wait for a human: merge the PR or give feedback",
+                    "python latveria/bin/job.py feedback {id}"),
+    "merged": (None, "nothing to do", None),
+    "rejected": (None, "nothing to do", None),
 }
 
 
-def cmd_resume(arg: str) -> None:
+def job_header(job: dict) -> str:
+    """The header every agent prompt starts with (same text as SKILL.md)."""
+    base = f"origin/{BASE}" if has_remote() else BASE
+    issue = "local brief" if job.get("local") else f"#{job['issue']}"
+    return (
+        f"Job: {job['id']}. Job folder: {job_dir(job['id'])}. Main checkout: {REPO}. "
+        f"Worktree: {job['worktree']}. Branch: {job['branch']}. Base: {base}. Issue: {issue}."
+    )
+
+
+def stage_age(job: dict) -> str:
+    stamp = job.get("stage_since") or job.get("started")
+    try:
+        start = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+        minutes = int((datetime.now(timezone.utc) - start).total_seconds() // 60)
+    except (TypeError, ValueError):
+        return "-"
+    minutes = max(0, minutes)
+    return f"{minutes // 60}h{minutes % 60:02d}m" if minutes >= 60 else f"{minutes}m"
+
+
+def cmd_next(arg: str, as_json: bool = False) -> None:
     job = sync(resolve(arg))
-    print(f"{job['id']}: {job['stage']} -> {RESUME_ACTIONS.get(job['stage'], 'unknown stage')}")
+    agent = (job.get("agents") or {}).get("current")
+    expected, action, command = NEXT_STEPS.get(job["stage"], (None, "unknown stage", None))
+    data = {
+        "job": job["id"],
+        "stage": job["stage"],
+        "round": job["round"],
+        "agent": (agent or {}).get("name") or expected,
+        "session": (agent or {}).get("session"),
+        "running": bool(agent),
+        "idle": None if agent else stage_age(job),
+        "header": job_header(job),
+        "action": action,
+        "command": command.format(id=job["id"]) if command else None,
+    }
+    if as_json:
+        print(json.dumps(data, indent=2))
+        return
+    session = (
+        f"{data['session']} ({data['agent']} running)"
+        if agent else f"none (idle {data['idle']})"
+    )
+    print(f"job:     {data['job']}")
+    print(f"stage:   {data['stage']} (round {data['round']})")
+    print(f"agent:   {data['agent'] or '-'}")
+    print(f"session: {session}")
+    print(f"header:  {data['header']}")
+    print(f"action:  {action}")
+    print(f"command: {data['command'] or '-'}")
+
+
+def cmd_resume(arg: str) -> None:
+    cmd_next(arg)
 
 
 def _issue_label(job: dict) -> str:
@@ -1523,10 +1626,12 @@ def cmd_variants(args) -> None:
                     git("worktree", "remove", "--force", worktree, check=False)
                 git("branch", "-D", branch, check=False)
                 git("worktree", "add", "-b", branch, worktree, head)
+                setup = run_worktree_setup(job, worktree, log_name=f"worktree-setup-{vid}.log")
                 variant = {
                     "id": vid, "lane": lane, "agent": f"builder-{job['id']}-{vid}",
                     "branch": branch, "worktree": worktree, "base_sha": head,
                     "round": job["round"], "status": "running", "started": now(), "reason": "",
+                    "setup": setup,
                 }
                 job["variants"].append(variant)
                 created.append(variant)
@@ -2179,6 +2284,98 @@ def cmd_init(source=None, base=None, force=False, sync=False, no_doctor=False) -
     require(res.returncode == 0, "init finished, but doctor found problems (fix them and rerun doctor)")
 
 
+def cmd_dashboard(host: str = "127.0.0.1", port: int = 0, open_browser: bool = True) -> None:
+    """Serve the Command Board plus the state and data roots on localhost."""
+    import http.server
+    import mimetypes
+    import urllib.parse
+    import webbrowser
+    from html import escape
+
+    roots = {"jobs": STATE, "data": DATA}
+
+    def listing(base: str, directory: Path) -> bytes:
+        shown = "/" + base.strip("/")
+        if not shown.endswith("/"):
+            shown += "/"
+        items = []
+        if directory.exists():
+            for entry in sorted(directory.iterdir(), key=lambda p: p.name):
+                name = entry.name + ("/" if entry.is_dir() else "")
+                items.append(f'<li><a href="{escape(urllib.parse.quote(name))}">{escape(name)}</a></li>')
+        body = (
+            f"<!doctype html><meta charset=utf-8><title>{escape(shown)}</title>"
+            f"<h1>{escape(shown)}</h1><ul>{''.join(items)}</ul>"
+        )
+        return body.encode("utf-8")
+
+    def resolve_under(root: Path, rel: str):
+        target = (root / rel.lstrip("/")).resolve()
+        return target if target.is_relative_to(root.resolve()) else None
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, fmt, *args):  # quiet: a polling board must not spam the console
+            pass
+
+        def do_HEAD(self):
+            self.serve(head=True)
+
+        def do_GET(self):
+            self.serve(head=False)
+
+        def serve(self, head: bool) -> None:
+            path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
+            status, ctype, body = 404, "text/plain; charset=utf-8", b"not found"
+            location = None
+            if path in ("/", "/dashboard.html"):
+                status, ctype = 200, "text/html; charset=utf-8"
+                body = (ENGINE / "dashboard.html").read_bytes()
+            else:
+                for prefix, root in roots.items():
+                    marker = f"/{prefix}"
+                    if path != marker and not path.startswith(marker + "/"):
+                        continue
+                    rel = path[len(marker):]
+                    target = resolve_under(root, rel)
+                    if target is None:
+                        break
+                    if target.is_dir():
+                        if not path.endswith("/"):
+                            status, location, body = 301, path + "/", b""
+                        else:
+                            status, ctype = 200, "text/html; charset=utf-8"
+                            body = listing(prefix + rel, target)
+                    elif target.is_file():
+                        status = 200
+                        ctype = mimetypes.guess_type(str(target))[0] or "application/octet-stream"
+                        body = target.read_bytes()
+                    elif rel.endswith("/"):  # a missing directory is an empty listing, not a 404
+                        status, ctype = 200, "text/html; charset=utf-8"
+                        body = listing(prefix + rel, target)
+                    break
+            self.send_response(status)
+            if location:
+                self.send_header("Location", location)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            if not head:
+                self.wfile.write(body)
+
+    server = http.server.ThreadingHTTPServer((host, port), Handler)
+    url = f"http://{host}:{server.server_address[1]}/dashboard.html?jobs=/jobs/&data=/data/"
+    print(url, flush=True)
+    if open_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
 def cmd_doctor(strict: bool = False) -> None:
     problems = 0
 
@@ -2390,6 +2587,8 @@ def main(argv) -> None:
             cmd_summary(rest)
         elif cmd == "resume" and len(rest) == 1:
             cmd_resume(rest[0])
+        elif cmd == "next" and len(rest) in (1, 2) and (len(rest) == 1 or rest[1] == "--json"):
+            cmd_next(rest[0], as_json=len(rest) == 2)
         elif cmd == "status":
             as_json = "--json" in rest
             targets = [a for a in rest if a != "--json"]
@@ -2420,6 +2619,22 @@ def main(argv) -> None:
                 else:
                     raise Refused(f"bad arguments: {' '.join(args)}")
             cmd_init(source, base, force, sync_files, no_doctor)
+        elif cmd == "dashboard":
+            host, port, open_browser = "127.0.0.1", 0, True
+            opts = list(rest)
+            while opts:
+                opt = opts.pop(0)
+                if opt == "--host" and opts:
+                    host = opts.pop(0)
+                elif opt == "--port" and opts:
+                    value = opts.pop(0)
+                    require(value.isdigit(), "--port needs a number")
+                    port = int(value)
+                elif opt == "--no-open":
+                    open_browser = False
+                else:
+                    raise Refused(f"bad arguments: {' '.join(args)}")
+            cmd_dashboard(host, port, open_browser)
         elif cmd == "cleanup" and not rest:
             cmd_cleanup()
         elif cmd == "board":

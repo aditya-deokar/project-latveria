@@ -37,7 +37,9 @@ Design contract: `DESIGN.md` §4–§5. Plan: `plan/phase-05-runtime-dashboard.m
    (read-only plugin installs).
 
 Worktrees live at `<repo>/.worktrees/<job-id>`; branches are
-`latveria/<job-id>`. Both are gitignored.
+`latveria/<job-id>`. Both are gitignored. Set `worktree_setup_argv` (for example
+`["npm", "ci"]`) to prepare each fresh worktree; it runs right after creation
+with a timeout, and a failure is reported but never blocks the job.
 
 ## Install into a project
 
@@ -93,8 +95,11 @@ job.py sync <job>                   re-derive gate/reviews from the job files
 job.py summary [<job>...]            table: issue, stage, PR, cost, time
 job.py status [<job>] [--json]       machine-readable status
 job.py context <job>                bounded context digest for an agent
+job.py next <job> [--json]          the exact agent, header and command for the stage
 job.py init [--source DIR] [--base BRANCH] [--force] [--sync] [--no-doctor]
                                     install the engine into this project
+job.py dashboard [--host H] [--port N] [--no-open]
+                                    serve the board and state on localhost
 job.py doctor [--strict]            check the toolchain, config, state root and engine drift
 job.py recover [--apply]             reconcile with git/worktree/GitHub
 job.py cleanup                      remove worktrees/branches of finished jobs

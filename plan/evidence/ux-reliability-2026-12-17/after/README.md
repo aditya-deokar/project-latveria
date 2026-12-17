@@ -45,3 +45,12 @@ python latveria/bin/job.py agent-done 002-editor-focus-safe-panels intake --sess
 Notes: the demo's `repo` fields were set for the screenshots (the fixture does
 not assign repositories). `09` runs inside a throwaway git repo; the paths in
 the log are that repo.
+
+## Phase 3 (next, dashboard, worktree setup, safe dry-run merge)
+
+| Artifact | What it shows | Issue |
+| :--- | :--- | :--- |
+| `14-next.log` | `next` for an idle job and a live one, `--json`, and `resume` as the alias. | UX-08 |
+| `15-dashboard-command.jpeg` | The board served by `job.py dashboard` itself (no `http.server`, no hand-built URL). | UX-09 |
+| `16-worktree-setup.log` | The three setup tests: the gate sees a file the setup created, a failure does not block, a timeout kills the process. | UX-10 |
+| `17-dry-merge.log` | A dry-run merge keeps the branch and worktree; `--prune` deletes them. | UX-11 |

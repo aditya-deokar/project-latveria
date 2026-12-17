@@ -2,7 +2,7 @@
 
 **Milestone:** post-0.3.0 hardening · **Effort:** L · **Depends on:** PR #4 (`0.3.0`) merged · **Serves:** the 2026-12-17 real-job report from `broll-maker/velora` (14 items)
 
-**Status:** ◐ Phases 0–2 complete (evidence, truthful liveness, init/local mode; 2026-12-17); Phase 3 next
+**Status:** ◐ Phases 0–3 complete (evidence, truthful liveness, init/local mode, orchestration ergonomics; 2026-12-17); Phase 4 next
 
 **Branch:** `ux-reliability-2026-12-17` · **Release:** `0.4.0`
 
@@ -320,7 +320,7 @@ before any fix lands, so the final PR can show the difference.
 
 ### Workstreams
 
-- [ ] **W1 — `job.py next` (UX-08).**
+- [x] **W1 — `job.py next` (UX-08).**
   - `job.py next <job> [--json]`, with `resume` kept as an alias (same output).
   - Prints a copy-paste block:
     ```text
@@ -330,55 +330,74 @@ before any fix lands, so the final PR can show the difference.
     session: none (idle 24m)
     header:  Job: 002-.... Job folder: .... Main checkout: .... Worktree: ....
              Branch: .... Base: origin/master. Issue: #12.
+    action:  spawn latveria-intake with the header below; then advance ...
     command: python latveria/bin/job.py advance 002-editor-focus-safe-panels spec
     ```
   - The header is built from `job.json` by one `job_header(job)` function, using
     the same text as `skills/latveria/SKILL.md`; `Base:` is `origin/<base>` when
     a remote exists, else `<base>`; local jobs say `Issue: local brief`.
-  - Per-stage action table (reuse and extend `RESUME_ACTIONS`): spawn the agent,
-    run the gate, spawn missing inspectors, run merge, wait for a human, etc.
-    `--json` emits the same fields for the plugin.
-- [ ] **W2 — `job.py dashboard` (UX-09).**
+  - Per-stage table `NEXT_STEPS` gives the agent, the action and the engine
+    command. `--json` emits the same fields for the plugin.
+- [x] **W2 — `job.py dashboard` (UX-09).**
   - `job.py dashboard [--host 127.0.0.1] [--port 0] [--no-open]`.
   - Serves, with a small stdlib `ThreadingHTTPServer` handler:
     `/` and `/dashboard.html` → the dashboard; `/jobs/*` → the state root;
     `/data/*` → the data root (missing directories are an empty 200 listing).
-    Directory listings are generated, GET/HEAD only, and every resolved path
-    must stay under its root (traversal → 404).
+    Directory listings are generated, GET/HEAD only, request logging off, and
+    every resolved path must stay under its root (traversal → 404).
   - Prints `http://127.0.0.1:<port>/dashboard.html?jobs=/jobs/&data=/data/` and
     opens it with `webbrowser.open` unless `--no-open`.
   - Integration test: spawn the command with `--port 0 --no-open`, parse the
-    URL, GET `/`, `/jobs/`, `/data/swarm/` (200), `/jobs/../../` (404),
-    then terminate.
-- [ ] **W3 — Worktree setup hook (UX-10).**
+    URL, GET `/`, `/jobs/`, `/jobs/<id>/job.json`, `/data/swarm/` (200),
+    `/data/nope/` (empty 200) and `/jobs/%2e%2e/%2e%2e/secret` (404), then
+    terminate.
+- [x] **W3 — Worktree setup hook (UX-10).**
   - Config: `"worktree_setup_argv": []`, `"worktree_setup_timeout_s": 600`.
-  - `create_worktree` runs it right after `git worktree add`, cwd = worktree,
-    capture into `<job>/worktree-setup.log`, append an event, and record
-    `worktree_setup: {code, log, timed_out}` in `job.json`.
+  - Runs immediately after the worktree exists (for the main job: right after the
+    intake → spec transition, deliberately outside the engine lock so a long
+    install cannot block other jobs), cwd = worktree, capture into
+    `<job>/worktree-setup.log` via the process-tree timeout helper, append an
+    event, and record `worktree_setup: {code, log, timed_out, seconds}` in
+    `job.json`. Variant worktrees get the same hook with a per-variant log.
   - Non-blocking: a failure prints a warning and the job continues; the gate
-    will fail for the real reason. Timeout kills the process.
-  - Test: a setup argv that writes a marker → marker exists and the gate sees
-    it; a failing argv → advance still succeeds with the warning; a hanging
-    argv → killed at the timeout.
-- [ ] **W4 — Safe dry-run merge (UX-11).**
+    will fail for the real reason. Timeout kills the process tree.
+  - Test: a setup argv that writes a dependency → the gate sees it and passes;
+    a failing argv → advance still succeeds with the warning; a hanging argv →
+    killed at the timeout.
+- [x] **W4 — Safe dry-run merge (UX-11).**
   - `merge <job> [--prune]` under `LATVERIA_DRY_RUN=1`:
     - default: simulate the merge, print
       `would merge PR #N`, `would remove worktree <path>`,
       `would delete branch <branch>`, `keeping both; pass --prune to delete`,
       and **do not** transition to `merged` (the job stays `merging`);
-    - `--prune`: the current behaviour (transition + prune).
+    - `--prune`: the previous behaviour (transition + prune).
   - Real merges are unchanged. Test: dry merge keeps the branch and worktree;
   `--prune` removes them; a real merge still prunes.
 
 ### Exit criteria
 
-- [ ] `next` for every stage contains the agent, the header and a command.
-- [ ] `dashboard` serves the board and state on a free port with no manual URL.
-- [ ] A worktree with a setup hook can run the gate; a failed hook does not
+- [x] `next` for every stage contains the agent, the header and a command.
+- [x] `dashboard` serves the board and state on a free port with no manual URL.
+- [x] A worktree with a setup hook can run the gate; a failed hook does not
   block the job.
-- [ ] A dry-run merge never deletes approved work without `--prune`.
-- [ ] Evidence: `after/08-next.log`, `after/09-dashboard-command.png`,
-  `after/10-worktree-setup.log`, `after/11-dry-merge.log`.
+- [x] A dry-run merge never deletes approved work without `--prune`.
+- [x] Evidence: `after/14-next.log`, `after/15-dashboard-command.jpeg`,
+  `after/16-worktree-setup.log`, `after/17-dry-merge.log`.
+
+### Execution evidence (2026-12-17)
+
+- `python -m unittest latveria.tests.test_liveness` → 14 tests OK (5 new
+  `next` tests, including all stages, the `--json` fields and the `resume` alias).
+- `python -m unittest latveria.tests.test_dashboard_server` → 1 test OK (real
+  HTTP server: board, state, file, empty missing dir, traversal refused).
+- Worktree setup: 3 tests OK (marker seen by the gate, failure non-blocking,
+  timeout → code 124).
+- Dry-run merge: the updated pipeline test keeps the branch/worktree, then
+  `--prune` removes them.
+- `python -m ruff check latveria` clean; `python -m mypy --no-incremental`
+  clean.
+- Full suite: `python -m unittest discover -s latveria/tests -p "test_*.py"` →
+  **Ran 194 tests, OK (skipped=1)** (the Docker sandbox test).
 
 ---
 

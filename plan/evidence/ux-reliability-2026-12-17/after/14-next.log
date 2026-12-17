@@ -1,0 +1,47 @@
+# job.py next on the demo state
+# state root: C:\Users\adity\AppData\Local\Temp\opencode\latveria-ux-demo\jobs
+
+## 002 (no agent)
+
+job:     002-editor-focus-safe-panels
+stage:   intake (round 0)
+agent:   latveria-intake
+session: none (idle 1h10m)
+header:  Job: 002-editor-focus-safe-panels. Job folder: C:\Users\adity\AppData\Local\Temp\opencode\latveria-ux-demo\jobs\002-editor-focus-safe-panels. Main checkout: C:\Users\adity\Documents\Project Latveria. Worktree: C:\Users\adity\AppData\Local\Temp\opencode\latveria-ux-demo\worktrees\002-editor-focus-safe-panels. Branch: latveria/002-editor-focus-safe-panels. Base: origin/main. Issue: #102.
+action:  spawn latveria-intake with the header below; then advance spec (or needs-info / rejected)
+command: python latveria/bin/job.py advance 002-editor-focus-safe-panels spec
+
+## 003 (recorded agent)
+
+job:     003-live-build
+stage:   build (round 1)
+agent:   latveria-builder
+session: ses_demo003 (latveria-builder running)
+header:  Job: 003-live-build. Job folder: C:\Users\adity\AppData\Local\Temp\opencode\latveria-ux-demo\jobs\003-live-build. Main checkout: C:\Users\adity\Documents\Project Latveria. Worktree: C:\Users\adity\AppData\Local\Temp\opencode\latveria-ux-demo\worktrees\003-live-build. Branch: latveria/003-live-build. Base: origin/main. Issue: #103.
+action:  spawn or continue latveria-builder with the header below
+command: python latveria/bin/job.py advance 003-live-build gate
+
+## --json
+
+{
+  "job": "002-editor-focus-safe-panels",
+  "stage": "intake",
+  "round": 0,
+  "agent": "latveria-intake",
+  "session": null,
+  "running": false,
+  "idle": "1h10m",
+  "header": "Job: 002-editor-focus-safe-panels. Job folder: C:\\Users\\adity\\AppData\\Local\\Temp\\opencode\\latveria-ux-demo\\jobs\\002-editor-focus-safe-panels. Main checkout: C:\\Users\\adity\\Documents\\Project Latveria. Worktree: C:\\Users\\adity\\AppData\\Local\\Temp\\opencode\\latveria-ux-demo\\worktrees\\002-editor-focus-safe-panels. Branch: latveria/002-editor-focus-safe-panels. Base: origin/main. Issue: #102.",
+  "action": "spawn latveria-intake with the header below; then advance spec (or needs-info / rejected)",
+  "command": "python latveria/bin/job.py advance 002-editor-focus-safe-panels spec"
+}
+
+## resume (alias)
+
+job:     002-editor-focus-safe-panels
+stage:   intake (round 0)
+agent:   latveria-intake
+session: none (idle 1h10m)
+header:  Job: 002-editor-focus-safe-panels. Job folder: C:\Users\adity\AppData\Local\Temp\opencode\latveria-ux-demo\jobs\002-editor-focus-safe-panels. Main checkout: C:\Users\adity\Documents\Project Latveria. Worktree: C:\Users\adity\AppData\Local\Temp\opencode\latveria-ux-demo\worktrees\002-editor-focus-safe-panels. Branch: latveria/002-editor-focus-safe-panels. Base: origin/main. Issue: #102.
+action:  spawn latveria-intake with the header below; then advance spec (or needs-info / rejected)
+command: python latveria/bin/job.py advance 002-editor-focus-safe-panels spec

@@ -298,9 +298,74 @@ class EngineTestCase(unittest.TestCase):
         res = self.engine("advance", "1", "approve")
         self.assertEqual(res.returncode, 0, res.stderr)
         (self.job_dir() / "decision.md").write_text("APPROVE\n\n## Summary\n- ok\n", encoding="utf-8")
+
         res = self.engine("merge", "1")
         self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.job()["stage"], "merging")
+        self.assertIn("keeping both", res.stdout)
+        self.assertTrue(Path(self.job()["worktree"]).exists())
+
+        res = self.engine("merge", "1", "--prune")
+        self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(self.job()["stage"], "merged")
+        self.assertFalse(Path(self.job()["worktree"]).exists())
+        self.assertEqual(run_git(self.repo, "branch", "--list", self.job()["branch"]).stdout.strip(), "")
+
+    def advance_to_spec(self):
+        """create -> intake ACCEPT -> route -> advance spec (creates the worktree)."""
+        self.assertEqual(self.engine("create", "1").returncode, 0)
+        self.write_intake()
+        self.assertEqual(self.engine("sync", "1").returncode, 0)
+        self.assertEqual(self.route("1").returncode, 0)
+        return self.engine("advance", "1", "spec")
+
+    def test_worktree_setup_runs_and_the_gate_sees_it(self):
+        (self.repo / ".gitignore").write_text(".latveria/\n.worktrees/\ndeps/\n", encoding="utf-8")
+        (self.repo / "latveria" / "checks.py").write_text(
+            "import sys\nfrom pathlib import Path\nsys.exit(0 if Path('deps/ready.txt').exists() else 1)\n",
+            encoding="utf-8",
+        )
+        run_git(self.repo, "add", ".gitignore", "latveria/checks.py")
+        run_git(self.repo, "commit", "-m", "checks need deps")
+        self.set_config(worktree_setup_argv=[
+            sys.executable, "-c",
+            "from pathlib import Path; Path('deps').mkdir(exist_ok=True); Path('deps/ready.txt').write_text('ok')",
+        ])
+        res = self.advance_to_spec()
+        self.assertEqual(res.returncode, 0, res.stderr)
+        job = self.job()
+        self.assertEqual(job["worktree_setup"]["code"], 0)
+        self.assertTrue((Path(job["worktree"]) / "deps" / "ready.txt").exists())
+
+        (self.job_dir() / "spec.md").write_text("# Spec\n", encoding="utf-8")
+        self.assertEqual(self.engine("advance", "1", "build").returncode, 0)
+        wt = Path(job["worktree"])
+        (wt / "app.txt").write_text("goodbye\n", encoding="utf-8")
+        run_git(wt, "add", "app.txt")
+        run_git(wt, "commit", "-m", "change app")
+        (self.job_dir() / "build.md").write_text("STATUS: READY\n\n## Summary\n- built\n", encoding="utf-8")
+        self.assertEqual(self.engine("advance", "1", "gate").returncode, 0)
+        self.assertEqual(self.gate("1").returncode, 0)
+
+    def test_worktree_setup_failure_does_not_block(self):
+        self.set_config(worktree_setup_argv=[sys.executable, "-c", "import sys; sys.exit(3)"])
+        res = self.advance_to_spec()
+        self.assertEqual(res.returncode, 0, res.stderr)
+        job = self.job()
+        self.assertEqual(job["stage"], "spec")
+        self.assertEqual(job["worktree_setup"]["code"], 3)
+        self.assertIn("exited 3", res.stderr)
+        self.assertIn("exit: 3", Path(job["worktree_setup"]["log"]).read_text(encoding="utf-8"))
+
+    def test_worktree_setup_timeout_kills_the_process(self):
+        self.set_config(
+            worktree_setup_argv=[sys.executable, "-c", "import time; time.sleep(30)"],
+            worktree_setup_timeout_s=1,
+        )
+        res = self.advance_to_spec()
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertTrue(self.job()["worktree_setup"]["timed_out"])
+        self.assertEqual(self.job()["worktree_setup"]["code"], 124)
 
     def test_review_changes_send_job_back(self):
         self.build_ready()
@@ -449,7 +514,7 @@ class EngineTestCase(unittest.TestCase):
         (self.job_dir() / "round-1" / "review-code.md").write_text("VERDICT: PASS\n", encoding="utf-8")
         self.assertEqual(self.engine("advance", "1", "approve").returncode, 0)
         (self.job_dir() / "decision.md").write_text("APPROVE\n\n## Summary\n- ok\n", encoding="utf-8")
-        self.assertEqual(self.engine("merge", "1").returncode, 0)
+        self.assertEqual(self.engine("merge", "1", "--prune").returncode, 0)
         self.assertIn("merged PR #1", self.board_file("general").read_text(encoding="utf-8"))
 
     def test_board_survives_recovery(self):

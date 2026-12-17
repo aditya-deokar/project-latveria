@@ -170,5 +170,57 @@ class AgentStateTest(unittest.TestCase):
         self.assertIn("[project-two]", res.stdout)
 
 
+    def test_next_prints_the_agent_header_and_command(self):
+        res = self.run_job("next", "001-idle")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        for part in (
+            "agent:   latveria-intake",
+            "header:  Job: 001-idle.",
+            "command: python latveria/bin/job.py advance 001-idle spec",
+            "session: none (idle",
+        ):
+            self.assertIn(part, res.stdout)
+
+    def test_next_reports_a_running_session(self):
+        self.assertEqual(self.run_job("agent-start", "001-idle", "intake", "ses_a").returncode, 0)
+        res = self.run_job("next", "001-idle")
+        self.assertIn("ses_a (latveria-intake running)", res.stdout)
+
+    def test_next_json_and_resume_alias(self):
+        res = self.run_job("next", "001-idle", "--json")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        data = json.loads(res.stdout)
+        self.assertEqual(data["stage"], "intake")
+        self.assertEqual(data["agent"], "latveria-intake")
+        self.assertIn("advance 001-idle spec", data["command"])
+        self.assertIn("Job: 001-idle.", data["header"])
+        res = self.run_job("resume", "001-idle")
+        self.assertIn("command: python latveria/bin/job.py advance 001-idle spec", res.stdout)
+
+    def test_next_covers_every_stage(self):
+        for stage in (
+            "intake", "spec", "build", "gate", "review", "approve", "merging",
+            "needs-info", "needs-human", "merged", "rejected",
+        ):
+            with self.subTest(stage=stage):
+                job = make_job("001-idle", stage=stage)
+                if stage in ("merged", "rejected"):
+                    job["ended"] = "2026-12-17T11:00:00Z"
+                self.write_job(job)
+                res = self.run_job("next", "001-idle")
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertIn(f"stage:   {stage}", res.stdout)
+                self.assertIn("agent:   ", res.stdout)
+                self.assertIn("header:  Job: 001-idle.", res.stdout)
+                self.assertIn("command: ", res.stdout)
+
+    def test_next_header_says_local_for_a_local_job(self):
+        job = make_job()
+        job["local"] = True
+        self.write_job(job)
+        res = self.run_job("next", "001-idle")
+        self.assertIn("Issue: local brief.", res.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
