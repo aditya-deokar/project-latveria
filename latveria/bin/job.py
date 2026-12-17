@@ -15,6 +15,8 @@ Usage:
   job.py feedback <job>             needs-human -> build, with your feedback (stdin) as feedback-<k>.md
   job.py reject <job>               needs-info or needs-human -> rejected, with your reason (stdin) as rejection.md
   job.py agents <job> <json>        record the routed agent set (called by route.py)
+  job.py agent-start <job> <stage> <session-id> [--name A] [--url U]   record the running agent
+  job.py agent-done <job> <stage> [--session <id>]   clear it (refuses a mismatch)
   job.py cost <job> <model> <tokens-in> <tokens-out>   add a priced turn to cost_usd
   job.py sync <job>                refresh reviews, gate from the job's files
   job.py resume <job>              print the next action for the job's stage
@@ -261,6 +263,7 @@ def load(job_id: str) -> dict:
     except json.JSONDecodeError as e:
         raise Refused(f"job {job_id}: job.json is not valid JSON ({e})") from e
     validate_job(job)
+    job.setdefault("stage_since", job["started"])
     return job
 
 
@@ -574,6 +577,8 @@ def advance(job: dict, stage: str) -> dict:
         git("branch", "-D", job["branch"], check=False)
 
     job["stage"] = stage
+    if stage != old:
+        job["stage_since"] = now()
     job["ended"] = now() if stage in TERMINAL | WAITING else None
     return job
 
@@ -640,6 +645,76 @@ def note_transition(job: dict, old: str, stage: str, rnd: int) -> None:
         _board_engine(job_id=job["id"], **note)
 
 
+# Which agent owns each stage, for `agent-start` defaults and the board's idle copy.
+STAGE_AGENTS = {
+    "intake": "latveria-intake",
+    "spec": "latveria-spec",
+    "build": "latveria-builder",
+    "review": "latveria-inspectors",
+    "approve": "latveria-approver",
+}
+
+
+def _agent_book(job: dict, create: bool = False):
+    agents = job.get("agents")
+    if isinstance(agents, dict):
+        return agents
+    if create:
+        agents = {}
+        job["agents"] = agents
+        return agents
+    return None
+
+
+def end_agent(job: dict, reason: str):
+    """Move agents.current to agents.last; never leave a ghost agent behind."""
+    agents = _agent_book(job)
+    current = (agents or {}).get("current")
+    if not current:
+        return None
+    done = dict(current, ended=now(), reason=reason)
+    agents["last"] = done
+    del agents["current"]
+    ARTIFACTS.append_event(
+        job["id"],
+        {"kind": "agent", "action": "done", "stage": done.get("stage"),
+         "agent": done.get("name"), "session": done.get("session"), "reason": reason},
+    )
+    return done
+
+
+def start_agent(job: dict, stage: str, session: str, name=None, url=None) -> dict:
+    require(stage == job["stage"], f"{job['id']} is in {job['stage']}, not {stage}")
+    require(session and not any(c.isspace() for c in session), "session id must be one non-empty token")
+    if url:
+        require(re.match(r"^https?://", url), "session url must start with http:// or https://")
+    end_agent(job, "replaced")
+    current = {
+        "stage": stage,
+        "name": name or STAGE_AGENTS.get(stage, stage),
+        "session": session,
+        "url": url,
+        "started": now(),
+    }
+    _agent_book(job, create=True)["current"] = current
+    ARTIFACTS.append_event(
+        job["id"],
+        {"kind": "agent", "action": "start", "stage": stage,
+         "agent": current["name"], "session": session},
+    )
+    return current
+
+
+def finish_agent(job: dict, stage: str, session=None):
+    current = (_agent_book(job) or {}).get("current")
+    if not current:
+        raise Refused(f"{job['id']} has no running agent")
+    require(current.get("stage") == stage, f"the running agent is for {current.get('stage')}, not {stage}")
+    if session:
+        require(current.get("session") == session, f"the running agent is {current.get('session')}, not {session}")
+    return end_agent(job, "done")
+
+
 def apply_transition(job: dict, stage: str) -> dict:
     """Journal the intent, advance, journal the outcome, persist, remember.
 
@@ -654,6 +729,8 @@ def apply_transition(job: dict, stage: str) -> dict:
     except Exception:
         ARTIFACTS.append_event(job["id"], {"kind": "transition_aborted", "from": old, "to": stage, "round": rnd})
         raise
+    # Only after the move succeeded: a refused transition leaves the agent running.
+    end_agent(job, "stage changed")
     ARTIFACTS.append_event(job["id"], {"kind": "transition", "from": old, "to": stage, "round": job["round"]})
     save(job)
     note_transition(job, old, stage, rnd)
@@ -672,6 +749,7 @@ def force_escalate(job: dict, why: str) -> dict:
     old = job["stage"]
     if old in TERMINAL or old == "needs-human":
         return job
+    end_agent(job, "escalated")
     ARTIFACTS.append_event(
         job["id"],
         {"kind": "transition_intent", "from": old, "to": "needs-human", "round": job["round"], "forced": True},
@@ -682,6 +760,7 @@ def force_escalate(job: dict, why: str) -> dict:
     except (Refused, OSError) as e:
         print(f"job: could not notify the issue or PR ({e}); the job is still parked", file=sys.stderr)
     job["stage"] = "needs-human"
+    job["stage_since"] = now()
     job["ended"] = now()
     ARTIFACTS.append_event(
         job["id"], {"kind": "transition", "from": old, "to": "needs-human", "round": job["round"]}
@@ -717,6 +796,7 @@ def cmd_create(number: str) -> str:
         numbers = [int(p.name.split("-")[0]) for p in STATE.iterdir() if p.name[:3].isdigit()]
         job_id = f"{max(numbers, default=0) + 1:03d}-{slugify(issue['title'])}"
         job_dir(job_id).mkdir(parents=True, exist_ok=True)
+        stamp = now()
         job = {
             "schema": 1,
             "id": job_id,
@@ -735,8 +815,9 @@ def cmd_create(number: str) -> str:
             "gate": None,
             "reviews": {},
             "cost_usd": 0.0,
-            "started": now(),
+            "started": stamp,
             "ended": None,
+            "stage_since": stamp,
         }
         write_issue_md(job)
         save(job)
@@ -910,8 +991,25 @@ def cmd_agents(arg: str, spec: str) -> None:
         job["stage"] == "intake" and (job["intake"] or {}).get("decision") == "ACCEPT",
         f"{job['id']}: route only an intake job that intake ACCEPTed",
     )
-    job["agents"] = json.loads(spec)
+    routed = json.loads(spec)
+    require(isinstance(routed, dict), "agents expects a JSON object")
+    # Merge: routing must not wipe a live agent recorded for the intake stage.
+    _agent_book(job, create=True).update(routed)
     save(job)
+
+
+def cmd_agent_start(arg: str, stage: str, session: str, name=None, url=None) -> None:
+    job = resolve(arg)
+    current = start_agent(job, stage, session, name=name, url=url)
+    save(job)
+    print(f"{job['id']}: {current['name']} started in {stage} ({current['session']})")
+
+
+def cmd_agent_done(arg: str, stage: str, session=None) -> None:
+    job = resolve(arg)
+    done = finish_agent(job, stage, session)
+    save(job)
+    print(f"{job['id']}: {done['name']} finished in {stage} ({done['session']})")
 
 
 def cmd_cost(arg: str, model: str, tokens_in: str, tokens_out: str) -> None:
@@ -996,6 +1094,7 @@ def cmd_status(args, as_json: bool) -> None:
                 "surfaces": (j["intake"] or {}).get("surfaces", []),
                 "agents": j["agents"], "gate": j["gate"], "reviews": j["reviews"],
                 "cost_usd": j["cost_usd"], "started": j["started"], "ended": j["ended"],
+                "stage_since": j.get("stage_since"),
                 "elapsed": elapsed(j), "surface": SURFACE.name,
             }
         )
@@ -1003,9 +1102,11 @@ def cmd_status(args, as_json: bool) -> None:
         print(json.dumps({"surface": SURFACE.name, "jobs": data}, indent=2))
     else:
         for j in data:
+            current = (j["agents"] or {}).get("current")
+            agent = f"{current['name']}:{current['session']}" if current else "-"
             print(
                 f"{j['id']}: {j['stage']} round {j['round']} gate {j['gate'] or '-'} "
-                f"reviews {(' '.join(f'{k}:{v}' for k, v in j['reviews'].items())) or '-'}"
+                f"reviews {(' '.join(f'{k}:{v}' for k, v in j['reviews'].items())) or '-'} agent {agent}"
             )
 
 
@@ -1862,6 +1963,25 @@ def main(argv) -> None:
             cmd_reject(rest[0], sys.stdin.read())
         elif cmd == "agents" and len(rest) == 2:
             cmd_agents(rest[0], rest[1])
+        elif cmd == "agent-start" and len(rest) >= 3:
+            name = url = None
+            opts = rest[3:]
+            while opts:
+                if opts[0] == "--name" and len(opts) >= 2:
+                    name, opts = opts[1], opts[2:]
+                elif opts[0] == "--url" and len(opts) >= 2:
+                    url, opts = opts[1], opts[2:]
+                else:
+                    raise Refused(f"bad arguments: {' '.join(args)}")
+            cmd_agent_start(rest[0], rest[1], rest[2], name=name, url=url)
+        elif cmd == "agent-done" and len(rest) >= 2:
+            session = None
+            if rest[2:]:
+                if len(rest) == 4 and rest[2] == "--session":
+                    session = rest[3]
+                else:
+                    raise Refused(f"bad arguments: {' '.join(args)}")
+            cmd_agent_done(rest[0], rest[1], session=session)
         elif cmd == "cost" and len(rest) == 4:
             cmd_cost(*rest)
         elif cmd == "sync" and len(rest) == 1:

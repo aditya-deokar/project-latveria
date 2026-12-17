@@ -70,6 +70,8 @@ job.py merge <job>                 APPROVE -> sync base, gate, merge the PR
 job.py feedback <job>               needs-human -> build (stdin becomes feedback-<k>.md)
 job.py reject <job>                 waiting -> rejected (stdin becomes rejection.md)
 job.py agents <job> <json>          record the routed inspector set (called by route.py)
+job.py agent-start <job> <stage> <session>  record the running agent (--name, --url)
+job.py agent-done <job> <stage>     clear it (--session refuses a mismatch)
 job.py cost <job> <model> <in> <out>  add a priced turn to cost_usd
 job.py sync <job>                   re-derive gate/reviews from the job files
 job.py summary [<job>...]            table: issue, stage, PR, cost, time

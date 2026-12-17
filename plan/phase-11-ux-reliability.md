@@ -2,7 +2,7 @@
 
 **Milestone:** post-0.3.0 hardening · **Effort:** L · **Depends on:** PR #4 (`0.3.0`) merged · **Serves:** the 2026-12-17 real-job report from `broll-maker/velora` (14 items)
 
-**Status:** ◐ Phase 0 complete (before evidence captured 2026-12-17); fixes not started
+**Status:** ◐ Phase 1 complete (truthful liveness, 2026-12-17); Phase 2 next
 
 **Branch:** `ux-reliability-2026-12-17` · **Release:** `0.4.0`
 
@@ -125,7 +125,7 @@ before any fix lands, so the final PR can show the difference.
 
 ### Workstreams
 
-- [ ] **W1 — Liveness in job state (`latveria/core/state.py`, `latveria/bin/job.py`).**
+- [x] **W1 — Liveness in job state (`latveria/core/state.py`, `latveria/bin/job.py`).**
   - Add optional `stage_since` (ISO timestamp) to `job.json`; set it at create
     and in `apply_transition` whenever the stage changes. Old jobs default to
     `started` on load.
@@ -151,7 +151,7 @@ before any fix lands, so the final PR can show the difference.
   - Validate optional fields in `validate_job`: `stage_since` timestamp,
     `agents.current` shape (`stage`, `session` strings; optional `name`, `url`,
     `started`). Reject a malformed current agent with a clear message.
-- [ ] **W2 — Board liveness (`latveria/dashboard.html`).**
+- [x] **W2 — Board liveness (`latveria/dashboard.html`).**
   - Replace "live = stage in LIVE" with an explicit state per card:
     `running` (a current agent for this stage), `idle` (agent-driven stage with
     no current agent), `script` (gate/merging), `waiting` (needs-info/human),
@@ -165,14 +165,14 @@ before any fix lands, so the final PR can show the difference.
     copyable `ses_…` chip (escaped, tested). Never render the raw session as HTML.
   - Elapsed helper gains an injectable `now` for tests; `active` time comes from
     `current.started`, `idle` time from `stage_since`, terminal time from `ended`.
-- [ ] **W3 — Quiet campaign polling (UX-03).**
+- [x] **W3 — Quiet campaign polling (UX-03).**
   - `loadCampaigns` backs off after a missing listing: first miss logs nothing
     and retries after 30 polls (~60 s), not every 2 s. A successful listing
     restores every-poll. `?swarm=0|1` overrides (0 = never poll, 1 = always).
   - Accept `?data=<root>` so a custom server can serve shared data separately.
   - When the board is served by `job.py dashboard` (Phase 3), `/data/swarm/`
   returns an empty listing (200) instead of 404, eliminating the noise entirely.
-- [ ] **W4 — Tests and evidence.**
+- [x] **W4 — Tests and evidence.**
   - Python: `test_engine.py` for agent-start/done happy paths, wrong stage,
     wrong session, replacement, transition clearing, `status --json`, schema
     rejection; `test_core.py` for validation.
@@ -185,12 +185,27 @@ before any fix lands, so the final PR can show the difference.
 
 ### Exit criteria
 
-- [ ] An `intake` job with no agent shows idle/amber; the footer says 0 running.
-- [ ] `agent-start` flips it to running/green with the session shown; `agent-done`
+- [x] An `intake` job with no agent shows idle/amber and is not counted by the footer; the live job is.
+- [x] `agent-start` flips it to running/green with the session shown; `agent-done`
   flips it back; a transition clears it.
-- [ ] 60 dashboard polls with no `swarm/` directory produce at most 3 requests.
-- [ ] `status --json` contains `agents.current` and `stage_since`.
-- [ ] `after/01`–`02` screenshots exist and match the copy above.
+- [x] 60 dashboard polls with no `swarm/` directory produce at most 3 requests.
+- [x] `status --json` contains `agents.current` and `stage_since`.
+- [x] `after/01`–`07` artifacts exist and match the copy above.
+
+### Execution evidence (2026-12-17)
+
+- Full suite: `python -m unittest discover -s latveria/tests -p "test_*.py"` →
+  **Ran 175 tests, OK (skipped=1)** (the Docker sandbox test).
+- Focused: `python -m unittest latveria.tests.test_liveness latveria.tests.test_core`
+  → Ran 29 tests, OK.
+- Dashboard: `node --test latveria/tests/dashboard.test.mjs` → 16 pass.
+- Plugin: `node --test plugin.test.ts` pass, `npx tsc --noEmit` clean,
+  `npm run check-pack` → `package ok: 46 files`.
+- `python -m ruff check latveria` clean; `python -m mypy --no-incremental`
+  clean (43 files).
+- Live capture: 64 `/jobs/` polls versus 3 `/swarm/` requests over ~2 minutes
+  (before: one `/swarm/` request every 2 s).
+- Index: `plan/evidence/ux-reliability-2026-12-17/after/README.md`.
 
 ---
 

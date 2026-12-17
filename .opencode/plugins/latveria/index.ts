@@ -139,13 +139,13 @@ export default Plugin.define({
       const jobCommands = new Set([
         "queue", "create", "start", "advance", "resume", "merge", "feedback",
         "reject", "sync", "summary", "status", "recover", "cleanup", "cost",
-        "board", "variants", "swarm",
+        "agent-start", "agent-done", "board", "variants", "swarm",
       ])
 
       editor.add({
         name: "job",
         description:
-          "Run a Latveria engine command. `args` are passed to job.py (queue, create, start, advance, resume, merge, feedback, reject, sync, summary, status, recover, cleanup, cost, board, variants, swarm); `stdin` feeds commands that read input (feedback, reject, board post).",
+          "Run a Latveria engine command. `args` are passed to job.py (queue, create, start, advance, resume, merge, feedback, reject, sync, summary, status, recover, cleanup, cost, agent-start, agent-done, board, variants, swarm); `stdin` feeds commands that read input (feedback, reject, board post).",
         input: {
           type: "object",
           properties: {

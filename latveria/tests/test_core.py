@@ -50,16 +50,25 @@ class StateMachineTest(unittest.TestCase):
             "reviews": {}, "started": "2026-12-01T10:00:00Z",
         }
         state.validate_job(dict(job, pr=7, ended="2026-12-02T10:00:00Z", cost_usd=1.5,
-                                agents={"reviewers": {"code": "flash"}}, intake={"risk": "low"}, gate="PASS"))
+                                agents={"reviewers": {"code": "flash"},
+                                        "current": {"stage": "build", "session": "ses_a",
+                                                    "name": "latveria-builder",
+                                                    "started": "2026-12-01T10:00:00Z"}},
+                                intake={"risk": "low"}, gate="PASS"))
         for broken in (
             {"started": "yesterday"},
             {"pr": "7"},
             {"pr": True},
             {"ended": 12},
             {"cost_usd": "cheap"},
+            {"stage_since": "yesterday"},
             {"agents": {"reviewers": "code"}},
             {"agents": {"reviewers": {"code": 1}}},
             {"agents": "none"},
+            {"agents": {"current": {"stage": "build"}}},
+            {"agents": {"current": {"stage": "limbo", "session": "ses_a"}}},
+            {"agents": {"last": {"stage": "build", "session": "ses_a", "started": "yesterday"}}},
+            {"agents": {"current": "latveria-builder"}},
             {"intake": "accepted"},
             {"gate": 1},
             {"round": -1},
