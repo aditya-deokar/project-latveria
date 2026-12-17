@@ -28,8 +28,8 @@ These rules are always on while the Latveria plugin is enabled.
 ## Protected paths
 
 - Never modify or delete files matching `protected_paths` in
-  `latveria/config.json` (initially `latveria/checks.sh` and
-  `latveria/config.json`) from a job branch. The gate fails such a branch.
+  `latveria/config.json` (the checks, the config, the engine modules, hooks and
+  the benchmark tasks) from a job branch. The gate fails such a branch.
   Adding new files is allowed.
 - Changing protected paths is a human decision made on `main`, not in a job.
 

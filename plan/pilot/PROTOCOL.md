@@ -1,6 +1,7 @@
 # Project Latveria — Pilot Protocol
 
-Status: harness ready; pilot not yet run.
+Status: harness ready; the pilot has since run (see `metrics/BASELINE.md`).
+This protocol is kept as the record of how it was run.
 
 Purpose: measure the only thing that matters (vision §7) — **human attention
 saved without sacrificing quality** — over 5–10 real issues, on both surfaces.

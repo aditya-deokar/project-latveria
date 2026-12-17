@@ -225,6 +225,16 @@
   }
   footer .gold { color: var(--gold); }
 
+  .campaigns {
+    display: flex; gap: 10px; flex-wrap: wrap; padding: 0 32px; margin-top: 16px;
+  }
+  .campaign {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 10px 14px; font-family: var(--mono); font-size: 11.5px; color: var(--muted);
+  }
+  .campaign b { color: var(--text); }
+  .campaign .over { color: var(--human); }
+
   @media (max-width: 1100px) {
     .board { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 28px; }
     .col-head::after { display: none; }
@@ -256,6 +266,7 @@
   <div class="status" id="status">connecting…</div>
 </header>
 <div id="banner"></div>
+<section class="campaigns" id="campaigns"></section>
 <main class="board" id="board"></main>
 <footer>
   <span>/latveria run</span>
@@ -284,6 +295,11 @@
 <script>
 const POLL_MS = 2000
 const JOBS = ((new URLSearchParams(location.search).get('jobs') || 'jobs')).replace(/\/?$/, '/')
+// Shared data (board, campaigns) lives beside a `jobs` state root; see ADR-0008.
+function dataDir(jobs) {
+  return jobs.endsWith('jobs/') ? jobs.slice(0, -'jobs/'.length) : jobs
+}
+const DATA = dataDir(JOBS)
 
 // The seven chambers of the pipeline.
 const COLUMNS = [
@@ -332,11 +348,12 @@ function verdictOf(line) {
 async function roundVerdicts(job, n) {
   const key = `${job.id}/${n}`
   if (roundCache.has(key)) return roundCache.get(key)
-  const dir = `${JOBS}${job.id}/round-${n}/`
+  const dir = `${JOBS}${encodeURIComponent(job.id)}/round-${n}/`
   const v = { gate: verdictOf(await fetchFirst(dir + 'checks.md')), reviews: {} }
   if (v.gate === 'PASS') {
     await Promise.all(Object.keys(job.agents?.reviewers || {}).map(async (r) => {
-      v.reviews[r] = verdictOf(await fetchFirst(`${dir}review-${r}.md`))
+      const reviewer = String(r).replace(/[^A-Za-z0-9_-]/g, '')
+      v.reviews[r] = verdictOf(await fetchFirst(`${dir}review-${reviewer}.md`))
     }))
   }
   const settled = v.gate === 'FAIL' ||
@@ -367,8 +384,12 @@ function elapsed(job) {
   return min >= 60 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}m` : `${min}m`
 }
 
-const link = (url, text) =>
-  url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${text}</a>` : `<span>${text}</span>`
+const link = (url, text) => {
+  const safe = /^(https?:\/\/|#|\.{0,2}\/)/i.test(String(url || ''))
+  return url && safe
+    ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(text)}</a>`
+    : `<span>${esc(text)}</span>`
+}
 
 function links(job) {
   const out = [link(job.issue_url, `issue #${job.issue}`)]
@@ -382,7 +403,7 @@ async function humanReason(job) {
   if (reasonCache.has(key)) return reasonCache.get(key)
   let reason = ''
   try {
-    const text = await fetchText(`${JOBS}${job.id}/decision.md`)
+    const text = await fetchText(`${JOBS}${encodeURIComponent(job.id)}/decision.md`)
     const lines = text.split('\n')
     const why = lines.findIndex((l) => /^##\s+Why/i.test(l))
     reason = why >= 0
@@ -412,7 +433,7 @@ function card(job, rounds, reason) {
     ? `<div class="hint">${job.pr ? `merge PR #${job.pr} to approve<br>` : ''}or give feedback: /latveria &lt;anything&gt;${reason ? `<br>${esc(reason)}` : ''}</div>`
     : ''
   return `
-    <article class="card ${live ? 'live' : ''} ${human ? 'human' : ''} ${done ? 'done' : ''} ${job.stage}"
+    <article class="card ${live ? 'live' : ''} ${human ? 'human' : ''} ${done ? 'done' : ''} ${esc(job.stage)}"
              data-job="${esc(job.id)}" tabindex="0">
       <div class="card-top">
         ${live ? '<span class="pulse" aria-label="running"></span>' : ''}
@@ -460,17 +481,24 @@ async function render() {
   $('totals').textContent = `${active} running · $${cost.toFixed(2)} API-equivalent`
 }
 
-async function poll() {
+function setStatus(text, error = false) {
   const status = $('status')
+  status.className = error ? 'status error' : 'status'
+  status.replaceChildren(
+    Object.assign(document.createElement('span'), { className: 'dot' }),
+    document.createTextNode(text),
+  )
+}
+
+async function poll() {
   try {
     jobs = await loadJobs()
     await render()
+    renderCampaigns(await loadCampaigns())
     if (openJobId) await refreshDrawer()
-    status.className = 'status'
-    status.innerHTML = `<span class="dot"></span>${JOBS} · ${new Date().toLocaleTimeString()}`
+    setStatus(`${JOBS} · ${new Date().toLocaleTimeString()}`)
   } catch (err) {
-    status.className = 'status error'
-    status.innerHTML = `<span class="dot"></span>${esc(err.message)}`
+    setStatus(err.message, true)
   }
 }
 
@@ -485,7 +513,45 @@ async function loadJobs() {
     .map((h) => h.replace(/\/+$/, '').split('/').pop())
     .filter((h) => h && !h.startsWith('.'))
     .sort()
-  return Promise.all(ids.map(async (id) => JSON.parse(await fetchText(`${JOBS}${id}/job.json`))))
+  return Promise.all(ids.map(async (id) => JSON.parse(await fetchText(`${JOBS}${encodeURIComponent(id)}/job.json`))))
+}
+
+// ---- Campaigns -------------------------------------------------------------
+
+async function loadCampaigns() {
+  let listing
+  try { listing = await fetchText(`${DATA}swarm/`) } catch { return [] }
+  const doc = new DOMParser().parseFromString(listing, 'text/html')
+  const ids = [...doc.querySelectorAll('a')]
+    .map((a) => decodeURIComponent(a.getAttribute('href')))
+    .filter((h) => h.endsWith('/'))
+    .map((h) => h.replace(/\/+$/, '').split('/').pop())
+    .filter((h) => h && !h.startsWith('.'))
+    .sort()
+  const out = []
+  for (const id of ids) {
+    try { out.push(JSON.parse(await fetchText(`${DATA}swarm/${encodeURIComponent(id)}/campaign.json`))) } catch { /* one bad campaign */ }
+  }
+  return out
+}
+
+function campaignCard(c) {
+  const round = c.max_rounds ? `round ${c.round || 0}/${c.max_rounds}` : ''
+  const candidates = c.max_candidates ? `${(c.candidates || []).length}/${c.max_candidates} candidates` : ''
+  const detail = [round, candidates].filter(Boolean).join(' · ')
+  const over = Number(c.spent_usd || 0) >= Number(c.budget_usd || 0)
+  return `<article class="campaign" data-campaign="${esc(c.id)}">
+    <b>${esc(c.id)}</b> ${esc(c.status || '?')}${detail ? ` · ${esc(detail)}` : ''}
+    · <span class="${over ? 'over' : ''}">$${Number(c.spent_usd || 0).toFixed(2)}/$${Number(c.budget_usd || 0).toFixed(2)}</span>
+    <div>${esc(c.mission || '')}</div></article>`
+}
+
+let lastCampaigns = ''
+function renderCampaigns(campaigns) {
+  const html = campaigns.map(campaignCard).join('')
+  if (html === lastCampaigns) return
+  lastCampaigns = html
+  $('campaigns').innerHTML = html || '<div class="empty">No campaigns.</div>'
 }
 
 // ---- Drawer ----------------------------------------------------------------
@@ -537,7 +603,7 @@ async function refreshDrawer() {
   $('d-title').textContent = job.title
   $('d-links').innerHTML = links(job)
 
-  const base = `${JOBS}${job.id}/`
+  const base = `${JOBS}${encodeURIComponent(job.id)}/`
   const files = sortFiles(await listFiles(base))
   if (!openPath || !files.includes(openPath)) openPath = files[0] || null
 

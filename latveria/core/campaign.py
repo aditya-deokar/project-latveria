@@ -23,7 +23,7 @@ TERMINAL = frozenset({"stopped", "done"})
 
 CANDIDATE_STATUSES = ("open", "forged", "merged", "refused", "pruned", "abandoned")
 
-REQUIRED_FIELDS = {
+REQUIRED_FIELDS: dict[str, type | tuple[type, ...]] = {
     "id": str,
     "mission": str,
     "status": str,
@@ -59,3 +59,17 @@ def validate_campaign(campaign: dict) -> None:
                 raise Refused(f"campaign.json: candidate {candidate.get('id', '?')} has no {key}")
         if candidate["status"] not in CANDIDATE_STATUSES:
             raise Refused(f"campaign.json: candidate {candidate['id']} has unknown status {candidate['status']!r}")
+    if "max_candidates" in campaign and (
+        not isinstance(campaign["max_candidates"], int)
+        or isinstance(campaign["max_candidates"], bool)
+        or campaign["max_candidates"] < 1
+    ):
+        raise Refused("campaign.json: max_candidates out of range")
+    if "max_wall_clock_h" in campaign and (
+        not isinstance(campaign["max_wall_clock_h"], (int, float))
+        or isinstance(campaign["max_wall_clock_h"], bool)
+        or campaign["max_wall_clock_h"] <= 0
+    ):
+        raise Refused("campaign.json: max_wall_clock_h out of range")
+    if "schema" in campaign and campaign["schema"] != 1:
+        raise Refused(f"campaign.json: unsupported schema {campaign['schema']!r} (this engine writes 1)")

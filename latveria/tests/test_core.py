@@ -33,7 +33,7 @@ class StateMachineTest(unittest.TestCase):
         job = {
             "id": "001-x", "issue": 1, "title": "t", "branch": "latveria/001-x",
             "worktree": "/w", "stage": "intake", "round": 0, "round_limit": 3,
-            "reviews": {}, "started": "now",
+            "reviews": {}, "started": "2026-12-01T10:00:00Z",
         }
         state.validate_job(job)
         with self.assertRaises(Refused):
@@ -42,6 +42,32 @@ class StateMachineTest(unittest.TestCase):
         del missing["title"]
         with self.assertRaises(Refused):
             state.validate_job(missing)
+
+    def test_validate_job_checks_optional_fields(self):
+        job = {
+            "id": "001-x", "issue": 1, "title": "t", "branch": "latveria/001-x",
+            "worktree": "/w", "stage": "build", "round": 1, "round_limit": 3,
+            "reviews": {}, "started": "2026-12-01T10:00:00Z",
+        }
+        state.validate_job(dict(job, pr=7, ended="2026-12-02T10:00:00Z", cost_usd=1.5,
+                                agents={"reviewers": {"code": "flash"}}, intake={"risk": "low"}, gate="PASS"))
+        for broken in (
+            {"started": "yesterday"},
+            {"pr": "7"},
+            {"pr": True},
+            {"ended": 12},
+            {"cost_usd": "cheap"},
+            {"agents": {"reviewers": "code"}},
+            {"agents": {"reviewers": {"code": 1}}},
+            {"agents": "none"},
+            {"intake": "accepted"},
+            {"gate": 1},
+            {"round": -1},
+            {"schema": True},
+            {"schema": 2},
+        ):
+            with self.assertRaises(Refused, msg=str(broken)):
+                state.validate_job(dict(job, **broken))
 
     def test_validate_job_rejects_non_objects(self):
         for value in (None, [], "job", 3):
@@ -80,6 +106,21 @@ class PolicyTest(unittest.TestCase):
             policy.protected_changes("M\tlatveria/bin/forge.py\n", ["latveria/bin/*.py"]),
             ["M latveria/bin/forge.py"],
         )
+
+    def test_protected_paths_cover_the_evaluator(self):
+        patterns = self.CONFIG["protected_paths"]
+        for name in (
+            "latveria/checks.sh",
+            "latveria/checks.ps1",
+            "latveria/config.json",
+            "latveria/bin/job.py",
+            "latveria/core/state.py",
+            "latveria/adapters/cli.py",
+            "hooks.json",
+            "bench/tasks/01-median/hidden/test_hidden.py",
+        ):
+            self.assertTrue(policy.protected_changes(f"M\t{name}\n", patterns), name)
+        self.assertEqual(policy.protected_changes("A\tbench/tasks/new/hidden/test_hidden.py\n", patterns), [])
 
     def test_checks_argv_precedence(self):
         config = {"checks_command": "bash latveria/checks.sh", "checks_argv": ["python", "x.py"]}
@@ -206,6 +247,7 @@ class CampaignTest(unittest.TestCase):
     def test_validation_rejects_junk(self):
         validate_campaign(self.VALID)
         for value in (None, [], {}, dict(self.VALID, status="limbo"),
+                      dict(self.VALID, schema=2),
                       dict(self.VALID, candidates=[{"id": "x"}])):
             with self.assertRaises(Refused):
                 validate_campaign(value)

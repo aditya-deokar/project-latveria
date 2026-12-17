@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-2A7F4F)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-E0A62D?logo=python&logoColor=white)](https://www.python.org)
 [![Surfaces: Antigravity | OpenCode](https://img.shields.io/badge/surfaces-Antigravity%20%7C%20OpenCode-1d261e)](#requirements)
-[![Version](https://img.shields.io/badge/version-0.2.0-E0A62D)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.3.0-E0A62D)](CHANGELOG.md)
 
 Project Latveria is an autonomous software engineering framework: specialized
 agents take a GitHub issue through intake, specification, implementation,
@@ -46,9 +46,9 @@ needs-human queue.*
 
 ## Status
 
-Early development (`0.2.0`). The engine, both surface plugins and the test
-suite are in place; Antigravity installation validation and the pilot metrics
-are pending. See [`plan/`](plan/README.md).
+Early development (`0.3.0`). The engine, both surface plugins, the pilot and the
+test suite are in place; Antigravity installation validation and marketplace
+submission are pending. See [`plan/`](plan/README.md) and [`audit.md`](audit.md).
 
 ## Requirements
 
@@ -74,11 +74,13 @@ Or copy this folder into `.agents/plugins/latveria/` (workspace) or
 **OpenCode V2:** install the published plugin:
 
 ```bash
-opencode plugin add latveria-opencode@0.2.0
+opencode plugin add latveria-opencode@0.3.0
 ```
 
 Or, in this repository, the local plugin at `.opencode/plugins/latveria/` auto-loads.
 It registers `/latveria`, the eight Doombots and the `latveria_*` engine tools.
+The published package bundles the shared Python engine and the skill references;
+a workspace engine at `latveria/bin/` takes precedence when present.
 Optional model-tier mapping: `.opencode/latveria-models.json`
 (`{"pro": "provider/model"}`; absent tiers inherit the session model).
 
@@ -137,6 +139,8 @@ audit and its remediation status are in [`audit.md`](audit.md).
 - Jobs run in isolated worktrees; only the engine may merge or edit job state.
 - Everything runs locally with your own `git`/`gh` credentials; no data is sent
   to Latveria-operated services.
+- What Latveria trusts and what it does not is spelled out in
+  [`docs/THREAT-MODEL.md`](docs/THREAT-MODEL.md).
 
 ## The Latveria model
 

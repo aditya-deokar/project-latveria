@@ -20,7 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from _lib import ENGINE, Refused, die, load_config, safe_name, state_root  # noqa: E402
+from _lib import ENGINE, Refused, die, load_config, read_job, safe_name, state_root  # noqa: E402
 from latveria.core.policy import route_reviewers  # noqa: E402
 
 CONFIG = load_config()
@@ -35,7 +35,7 @@ def resolve_job_id(arg: str) -> str:
         for path in sorted(STATE.iterdir()):
             manifest = path / "job.json"
             if manifest.exists():
-                data = json.loads(manifest.read_text(encoding="utf-8"))
+                data = read_job(manifest)
                 if data.get("issue") == int(arg):
                     return path.name
     die("route", f"no job for issue #{arg}")
@@ -51,7 +51,7 @@ def main(argv) -> None:
     res = subprocess.run([sys.executable, job_py, "sync", job_id], capture_output=True, text=True)
     if res.returncode != 0:
         die("route", res.stderr.strip() or res.stdout.strip())
-    job = json.loads((STATE / job_id / "job.json").read_text(encoding="utf-8"))
+    job = read_job(STATE / job_id / "job.json")
     intake = job.get("intake")
     if not intake:
         die("route", f"{job_id} has no intake.md")
@@ -77,4 +77,7 @@ def main(argv) -> None:
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    except (Refused, OSError) as e:
+        die("route", str(e))

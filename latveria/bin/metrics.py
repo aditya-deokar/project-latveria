@@ -7,6 +7,7 @@ metrics. It never changes job state.
 
 Usage:
   metrics.py [<job>...]        job id or issue number; default: every job
+  metrics.py --calibrate [--runs N] [--checks "<command>"]   run the checks N times and report noise
   metrics.py --json            machine-readable output
   metrics.py --noise           spread across repeated runs of the same issue
   metrics.py --out <path>      also write the markdown report
@@ -22,19 +23,23 @@ Columns:
 """
 
 import json
+import os
 import statistics
+import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from _lib import atomic_write, die, load_config, now, safe_name, state_root  # noqa: E402
+from _lib import REPO, Refused, atomic_write, die, load_config, now, safe_name, state_root  # noqa: E402
 from latveria.core.artifacts import (  # noqa: E402
     FileArtifactStore,
     read_first_line,
     read_header,
 )
+from latveria.core.policy import checks_argv  # noqa: E402
 
 CONFIG = load_config()
 STATE = state_root(CONFIG, create=False)
@@ -136,7 +141,8 @@ def _stage_seconds(job: dict, events: list) -> dict:
     """Seconds spent in each stage, from the transition events (started -> now)."""
     start = _ts(job.get("started"))
     end = _ts(job.get("ended")) or datetime.now(timezone.utc)
-    spent, stage, since = {}, None, start
+    spent: dict = {}
+    stage, since = None, start
     for event in events:
         if event.get("kind") != "transition":
             continue
@@ -155,9 +161,21 @@ def _stage_seconds(job: dict, events: list) -> dict:
 
 def _escalations(job: dict, events: list) -> int:
     count = sum(1 for e in events if e.get("kind") == "transition" and e.get("to") == "needs-human")
-    if not events and job.get("stage") == "needs-human":
-        return 1
+    if job.get("stage") == "needs-human":
+        return max(count, 1)
     return count
+
+
+def _usage(events: list):
+    """Tokens and cost recorded by `job.py cost`, or None when no turn was recorded."""
+    rows = [e for e in events if e.get("kind") == "usage"]
+    if not rows:
+        return None
+    return {
+        "in": sum(int(e.get("tokens_in") or 0) for e in rows),
+        "out": sum(int(e.get("tokens_out") or 0) for e in rows),
+        "usd": round(sum(float(e.get("usd") or 0) for e in rows), 6),
+    }
 
 
 def _outcome(job: dict) -> str:
@@ -200,7 +218,7 @@ def job_metrics(job_dir: Path) -> dict:
         "review_changes": sum(1 for _, _, verdict in reviews if verdict == "CHANGES"),
         "escalations": _escalations(job, events),
         "cost_usd": round(float(job.get("cost_usd") or 0), 4),
-        "tokens": job.get("tokens"),
+        "tokens": _usage(events),
         "wall_seconds": wall,
         "stage_seconds": _stage_seconds(job, events),
         "events": len(events),
@@ -229,7 +247,10 @@ def aggregate(rows: list) -> dict:
         "rework": _ratio(sum(1 for r in rows if r["round"] > 1), sum(1 for r in rows if r["round"] >= 1)),
         "escalation_rate": _ratio(sum(1 for r in rows if r["escalations"]), len(rows)),
         "autonomous_completion": _ratio(sum(1 for r in merged if not r["escalations"]), len(merged)),
-        "mean_rounds": round(statistics.mean([r["round"] for r in rows]), 2) if rows else None,
+        "mean_rounds": (
+            round(statistics.mean([r["round"] for r in rows if r["round"] > 0]), 2)
+            if any(r["round"] > 0 for r in rows) else None
+        ),
         "median_wall_seconds": round(statistics.median(walls)) if walls else None,
         "total_cost_usd": round(sum(r["cost_usd"] for r in rows), 2),
     }
@@ -237,7 +258,7 @@ def aggregate(rows: list) -> dict:
 
 def noise_report(rows: list, key: str = "issue") -> list:
     """Spread across repeated runs of the same case: the S0 calibration input."""
-    groups = {}
+    groups: dict = {}
     for row in rows:
         groups.setdefault(row.get(key), []).append(row)
     out = []
@@ -258,6 +279,72 @@ def noise_report(rows: list, key: str = "issue") -> list:
             }
         )
     return out
+
+
+# ---- calibration ------------------------------------------------------------
+
+
+def calibrate(runs: int, as_json: bool, out, checks=None) -> None:
+    """Measure the noise of the repository checks on one unchanged tree.
+
+    Repeated runs of the same code estimate how far a pass rate can move by
+    luck alone; the largest observed spread is the floor for
+    ``forge.noise_pass_rate``. Seconds are reported too because the forge's
+    speed rule compares geometric means.
+    """
+    argv = checks_argv(CONFIG, override=checks, posix=(os.name != "nt"))
+    if not argv:
+        die("metrics", "no checks command configured")
+    timeout = float(CONFIG.get("checks_timeout_s") or 3600)
+    results = []
+    for _ in range(runs):
+        start = time.monotonic()
+        error = None
+        try:
+            code = subprocess.run(argv, cwd=str(REPO), capture_output=True, text=True, timeout=timeout).returncode
+        except subprocess.TimeoutExpired:
+            code, error = None, "timeout"
+        except OSError as e:
+            code, error = None, str(e)[:200]
+        results.append({"returncode": code, "valid": error is None,
+                        "seconds": round(time.monotonic() - start, 3), "error": error})
+    valid = [r for r in results if r["valid"]]
+    rates = [1.0 if r["returncode"] == 0 else 0.0 for r in valid]
+    seconds: list[float] = [
+        float(r["seconds"]) for r in valid if isinstance(r["seconds"], (int, float))
+    ]
+    payload = {
+        "command": argv,
+        "runs": runs,
+        "attempts": len(valid),
+        "passes": int(sum(rates)),
+        "pass_rate": round(statistics.mean(rates), 4) if rates else None,
+        "pass_spread": round(max(rates) - min(rates), 4) if len(rates) >= 2 else None,
+        "pass_sd": round(statistics.stdev(rates), 4) if len(rates) >= 2 else None,
+        "seconds": seconds,
+        "seconds_median": round(statistics.median(seconds), 3) if seconds else None,
+        "seconds_sd": round(statistics.stdev(seconds), 3) if len(seconds) >= 2 else None,
+        "at": now(),
+    }
+    lines = [
+        f"calibrate: {len(valid)}/{runs} valid runs of `{' '.join(str(a) for a in argv)}`",
+        *[
+            f"  run {i}: {'PASS' if r['returncode'] == 0 else ('FAIL' if r['valid'] else 'INVALID')} {r['seconds']}s"
+            + (f" ({r['error']})" if r.get("error") else "")
+            for i, r in enumerate(results, 1)
+        ],
+        f"  pass rate {payload['pass_rate']} spread {payload['pass_spread']} sd {payload['pass_sd']}",
+        f"  seconds median {payload['seconds_median']} sd {payload['seconds_sd']}",
+        f"  suggested forge.noise_pass_rate: {payload['pass_spread'] or 0.0} (largest observed spread)",
+    ]
+    if as_json:
+        print(json.dumps(payload, indent=2))
+    else:
+        print("\n".join(lines))
+    if out:
+        path = Path(out)
+        atomic_write(path, "```text\n" + "\n".join(lines) + "\n```\n")
+        print(f"metrics: wrote {path}", file=sys.stderr)
 
 
 # ---- output -----------------------------------------------------------------
@@ -348,6 +435,7 @@ def markdown(rows: list, summary: dict, noise) -> str:
 
 def main(argv) -> None:
     args, as_json, want_noise, out, group_by = [], False, False, None, "issue"
+    want_calibrate, cal_runs, cal_checks = False, 3, None
     i = 0
     while i < len(argv):
         arg = argv[i]
@@ -355,6 +443,17 @@ def main(argv) -> None:
             as_json = True
         elif arg == "--noise":
             want_noise = True
+        elif arg == "--calibrate":
+            want_calibrate = True
+        elif arg == "--checks" and i + 1 < len(argv):
+            cal_checks = argv[i + 1]
+            i += 1
+        elif arg == "--runs" and i + 1 < len(argv):
+            try:
+                cal_runs = int(argv[i + 1])
+            except ValueError:
+                die("metrics", "--runs needs a number")
+            i += 1
         elif arg == "--group-by" and i + 1 < len(argv):
             group_by = argv[i + 1]
             i += 1
@@ -368,6 +467,11 @@ def main(argv) -> None:
         i += 1
     if group_by not in ("issue", "title"):
         die("metrics", "--group-by must be issue or title")
+    if want_calibrate:
+        if cal_runs < 2:
+            die("metrics", "--runs needs at least 2 for a calibration")
+        calibrate(cal_runs, as_json, out, cal_checks)
+        return
 
     rows, skipped = [], 0
     for job_dir in _job_dirs(args):
@@ -405,4 +509,7 @@ def main(argv) -> None:
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    except (Refused, OSError) as e:
+        die("metrics", str(e))

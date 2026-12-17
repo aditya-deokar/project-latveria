@@ -1,6 +1,6 @@
-# Marketplace submission package (v0.1.0)
+# Marketplace submission package (v0.3.0)
 
-Status: **prepared, not submitted** (needs `agy` validation and the owner's account details).
+Status: **prepared, not submitted** (needs `agy` validation and the owner's account details). Some version references below are from earlier submission drafts; the current release is 0.3.0.
 
 ## Manifest fields (`plugin.json`)
 
@@ -9,7 +9,7 @@ Status: **prepared, not submitted** (needs `agy` validation and the owner's acco
 | `name` | `latveria` (kebab-case) | ✅ |
 | `displayName` | `Project Latveria` | ✅ |
 | `description` | 144 chars, no leading host brand | ✅ |
-| `version` | `0.1.0` | ✅ |
+| `version` | `0.3.0` | ✅ |
 | `logo` | `assets/logo.svg` (256×256, transparent, 1:1) | ✅ |
 | `suggestedPrompts` | 3 actionable prompts | ✅ |
 | `author` | `{ "name": "Project Latveria", "url": "https://github.com/aditya-deokar" }` | ✅ publisher = GitHub profile |
@@ -37,7 +37,7 @@ antigravity://plugin/latveria?marketplace=antigravity-plugins-partners
 
 ## OpenCode distribution
 
-- [x] Decide the npm package name (`latveria-opencode` published as `0.1.0`).
+- [x] Decide the npm package name (`latveria-opencode`, first published at `0.1.0`; the current package version is `0.3.0` and its publish is pending).
 - [x] `npm publish` from `.opencode/plugins/latveria/` (via automation token; revoke after use).
 - [x] Verified `opencode plugin add latveria-opencode@0.1.0` into an isolated config.
 

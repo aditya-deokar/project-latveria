@@ -4,8 +4,9 @@ Status: **pilot complete (2026-12-11)** — 5/5 jobs merged across both surfaces
 
 - Protocol: [`plan/pilot/PROTOCOL.md`](../plan/pilot/PROTOCOL.md)
 - Human log: [`plan/pilot/human-log.csv`](../plan/pilot/human-log.csv)
-- Collector: `python latveria/bin/metrics.py` (add `--json`, `--noise`,
-  `--out metrics/REPORT.md`)
+- Collector: `python plan/pilot/collect.py` for the human-log report
+  (`metrics/REPORT.md`); `python latveria/bin/metrics.py` for engine metrics
+  (add `--json`, `--noise`, `--out metrics/REPORT.md`)
 - Pilot repository: `aditya-deokar/latveria-sandbox-smoke` (private throwaway calculator repo)
 - Pilot slate: #1 subtract (Antigravity), #2 README (OpenCode), #3 power (OpenCode), #4 divide (Antigravity), #5 docstrings (OpenCode) — all merged in round 1
 
@@ -63,12 +64,25 @@ How:
 5. Use the largest observed spread as the floor for any future
    `min_pass_delta` (S3, the comparative forge; `forge.noise_pass_rate`).
 
-Status: _awaiting repeated runs._ The collector is in place; the pilot
-provides the repeats.
+Status: **measured once (2026-12-17)** on the Latveria repository itself: three
+runs of the full test suite on the same tree, all passed.
 
-| Issue | Runs | Gate rate SD | Cost SD | Date |
+| Case | Runs | Gate rate SD | Cost SD | Date |
 | :--- | :--- | :--- | :--- | :--- |
-| _TBD_ | | | | |
+| Latveria's own checks (full suite) | 3 | 0.0 (spread 0.0) | n/a (no cost capture) | 2026-12-17 |
+
+Method: `python latveria/bin/metrics.py --calibrate --runs 3 --checks
+"python -m unittest discover -s latveria/tests -p test_*.py" --json`.
+The default `bash latveria/checks.sh` cannot run on this Windows host (bash
+resolves to a WSL launcher with no distro), so the equivalent unittest argv was
+used. The pass rate was 1.0 in every run (spread 0.0, SD 0.0): Latveria's checks
+are deterministic, so `forge.noise_pass_rate` is now `0.0`. Model-output noise
+still needs the benchmark.
+
+Seconds were `[310.5, 567.4, 569.4]`, median 567.4, SD 148.9. That is large
+(the machine was shared during the run) and it is a warning: a 20% speed win
+judged from 3 runs is inside the time noise. Use more runs or medians before
+trusting the forge's speed rule.
 
 ## Per-job evidence
 

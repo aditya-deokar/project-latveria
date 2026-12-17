@@ -29,8 +29,9 @@ def settings(config: dict) -> dict:
     """
     merged = dict(DEFAULTS)
     merged.update((config.get("swarm") or {}).get("sandbox") or {})
-    if merged.get("user") is None and hasattr(os, "getuid"):
-        merged["user"] = f"{os.getuid()}:{os.getgid()}"
+    getuid, getgid = getattr(os, "getuid", None), getattr(os, "getgid", None)
+    if merged.get("user") is None and getuid is not None and getgid is not None:
+        merged["user"] = f"{getuid()}:{getgid()}"
     return merged
 
 

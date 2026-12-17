@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from latveria.core.artifacts import read_header, read_section
+from latveria.core.artifacts import read_first_line, read_header, read_section
 from latveria.core.board import BoardStore
 from latveria.core.campaign import validate_campaign
 from latveria.core.errors import Refused
@@ -56,6 +56,16 @@ class RobustnessTest(unittest.TestCase):
             path.write_text("".join(rng.choice(string.printable) for _ in range(500)), encoding="utf-8")
             self.assertIsInstance(read_header(path), dict)
             self.assertIn(type(read_section(path, "Summary")), (str, type(None)))
+
+    def test_artifact_readers_tolerate_invalid_utf8(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "checks.md"
+            path.write_bytes(b"GATE: PASS\n\xff\xfe not utf8\n")
+            self.assertEqual(read_header(path).get("GATE"), "PASS")
+            self.assertIsNone(read_section(path, "Summary"))
+            path.write_bytes(b"\xff\xfe")
+            self.assertIsNotNone(read_first_line(path))
+            self.assertEqual(read_header(path), {"\ufffd\ufffd": ""})
 
 
 if __name__ == "__main__":

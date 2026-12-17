@@ -48,8 +48,11 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -94,7 +97,6 @@ from latveria.core.policy import checks_argv  # noqa: E402
 from latveria.core.recovery import reconcile  # noqa: E402
 from latveria.core.state import (  # noqa: E402
     TERMINAL,
-    TRANSITIONS,
     WAITING,
     legal_transition,
     validate_job,
@@ -113,6 +115,10 @@ BOARD = BoardStore(
     min_gap_s=BOARD_CFG.get("min_post_gap_s", 10),
 )
 BOARD_LOCK = DATA / "board" / ".lock"
+# One repo-level lock serializes everything that admits a job into a running
+# stage (create, resume from needs-info, feedback from needs-human, recover),
+# so the concurrency limit is decided, not raced.
+ENGINE_LOCK = STATE / ".engine.lock"
 BOARD_OPTIONS = {
     "entries": BOARD_CFG.get("digest_entries", 10),
     "hits": BOARD_CFG.get("search_hits", 5),
@@ -126,6 +132,8 @@ SWARM_DIR = DATA / "swarm"
 CAMPAIGN_CFG = SWARM.get("campaign") or {}
 CAMPAIGN_BUDGET = float(CAMPAIGN_CFG.get("budget_usd", 25))
 CAMPAIGN_ROUNDS = int(CAMPAIGN_CFG.get("max_rounds", 20))
+CAMPAIGN_CANDIDATES = int(CAMPAIGN_CFG.get("max_candidates", 20))
+CAMPAIGN_HOURS = float(CAMPAIGN_CFG.get("max_wall_clock_h", 8))
 CAMPAIGN_LANES = tuple(CAMPAIGN_CFG.get("lanes") or ("failures", "context", "tools", "spec", "steward"))
 CAMPAIGN_HUMAN_MERGE = bool(CAMPAIGN_CFG.get("require_human_merge", True))
 ARTIFACTS = FileArtifactStore(STATE)
@@ -176,11 +184,15 @@ def gh_json(*args):
         dry_log("gh(json) " + " ".join(str(a) for a in args))
         return {}
     policy = CONFIG.get("retry") or {}
-    return retry_call(
-        lambda: json.loads(gh_run(*args).stdout),
-        attempts=policy.get("max_attempts", 1),
-        backoff=policy.get("backoff_seconds", 0),
-    )
+
+    def call():
+        output = gh_run(*args).stdout
+        try:
+            return json.loads(output)
+        except ValueError as e:
+            raise Refused(f"gh {' '.join(str(a) for a in args)}: invalid JSON output ({e})") from e
+
+    return retry_call(call, attempts=policy.get("max_attempts", 1), backoff=policy.get("backoff_seconds", 0))
 
 
 def operator() -> str:
@@ -204,14 +216,12 @@ def fetch_issue(number: int) -> dict:
             "url": "",
             "comments": [],
         }
-    return json.loads(
-        gh_run(
-            "issue",
-            "view",
-            str(number),
-            "--json",
-            "number,title,body,author,labels,state,url,comments",
-        ).stdout
+    return gh_json(
+        "issue",
+        "view",
+        str(number),
+        "--json",
+        "number,title,body,author,labels,state,url,comments",
     )
 
 
@@ -223,7 +233,7 @@ def pr_state(job: dict) -> str:
 
 # ---- Job files --------------------------------------------------------------
 
-_locks = {}
+_locks: dict[str, object] = {}
 
 
 def job_dir(job_id: str) -> Path:
@@ -397,6 +407,18 @@ def create_worktree(job: dict) -> None:
     git("worktree", "add", "-b", job["branch"], job["worktree"], base)
 
 
+def notify_needs_human(job: dict, d: Path) -> None:
+    """Tell the issue and the PR that a job now waits on a human."""
+    body = f"### Latveria: needs a human\n\n{(d / 'decision.md').read_text(encoding='utf-8').split(chr(10), 1)[1].strip()}"
+    if job.get("pr"):
+        if not DRY_RUN and gh_json("pr", "view", str(job["pr"]), "--json", "isDraft")["isDraft"]:
+            gh_run("pr", "ready", str(job["pr"]))
+        comment("pr", job["pr"], body)
+    else:
+        comment("issue", job["issue"], body)
+    label("issue", job["issue"], add=LABELS["needs_human"])
+
+
 def advance(job: dict, stage: str) -> dict:
     old = job["stage"]
     require(legal_transition(old, stage), f"{job['id']}: {old} → {stage} is not a legal transition")
@@ -438,7 +460,7 @@ def advance(job: dict, stage: str) -> dict:
             create_worktree(job)
 
     elif old == "needs-info":
-        require_slot(job["id"])
+        # The slot check runs under ENGINE_LOCK in cmd_advance, before the load.
         k = len(list(d.glob("intake-*.md"))) + 1
         (d / "intake.md").rename(d / f"intake-{k}.md")
         job["intake"] = None
@@ -545,14 +567,7 @@ def advance(job: dict, stage: str) -> dict:
         label("issue", job["issue"], remove=LABELS["needs_human"])
 
     if stage == "needs-human":
-        body = f"### Latveria: needs a human\n\n{(d / 'decision.md').read_text(encoding='utf-8').split(chr(10), 1)[1].strip()}"
-        if job["pr"]:
-            if not DRY_RUN and gh_json("pr", "view", str(job["pr"]), "--json", "isDraft")["isDraft"]:
-                gh_run("pr", "ready", str(job["pr"]))
-            comment("pr", job["pr"], body)
-        else:
-            comment("issue", job["issue"], body)
-        label("issue", job["issue"], add=LABELS["needs_human"])
+        notify_needs_human(job, d)
 
     if stage in TERMINAL and Path(job["worktree"]).exists():
         git("worktree", "remove", "--force", job["worktree"], check=False)
@@ -645,6 +660,37 @@ def apply_transition(job: dict, stage: str) -> dict:
     return job
 
 
+def force_escalate(job: dict, why: str) -> dict:
+    """Recovery-only: park a job in needs-human without the normal evidence checks.
+
+    `advance` describes what an agent must prove before a move. Recovery has the
+    opposite duty: when the event log proves a transition started but its
+    outcome is unknown, it must always be able to fail safe, even when the
+    artifacts are inconsistent (a READY build, a missing review, a missing
+    worktree). The move is journaled like any other transition.
+    """
+    old = job["stage"]
+    if old in TERMINAL or old == "needs-human":
+        return job
+    ARTIFACTS.append_event(
+        job["id"],
+        {"kind": "transition_intent", "from": old, "to": "needs-human", "round": job["round"], "forced": True},
+    )
+    escalate(job, why)
+    try:
+        notify_needs_human(job, job_dir(job["id"]))
+    except (Refused, OSError) as e:
+        print(f"job: could not notify the issue or PR ({e}); the job is still parked", file=sys.stderr)
+    job["stage"] = "needs-human"
+    job["ended"] = now()
+    ARTIFACTS.append_event(
+        job["id"], {"kind": "transition", "from": old, "to": "needs-human", "round": job["round"]}
+    )
+    save(job)
+    note_transition(job, old, "needs-human", job["round"])
+    return job
+
+
 # ---- Commands --------------------------------------------------------------
 
 
@@ -657,13 +703,13 @@ def cmd_create(number: str) -> str:
     issue = fetch_issue(int(number))
     require(issue["state"] == "OPEN", f"issue #{number} is {issue['state'].lower()}")
     require(
-        LABELS["queue"] in {l["name"] for l in issue["labels"]},
+        LABELS["queue"] in {entry["name"] for entry in issue["labels"]},
         f"issue #{number} isn't labeled {LABELS['queue']}",
     )
     STATE.mkdir(parents=True, exist_ok=True)
     # One lock for the whole check-then-act section: two orchestrators must not
     # allocate the same job id or exceed concurrency together.
-    with JobLock(STATE / ".create.lock"):
+    with JobLock(ENGINE_LOCK):
         existing = [j for j in all_jobs() if j["issue"] == int(number)]
         if existing:
             raise Refused(f"issue #{number} already has job {existing[0]['id']} ({existing[0]['stage']})")
@@ -787,6 +833,7 @@ def cmd_merge(arg: str) -> None:
 
     try:
         git("fetch", "origin", BASE)
+        before = git("rev-parse", "HEAD", cwd=job["worktree"]).stdout.strip()
         merged = git("merge", "--no-edit", f"origin/{BASE}", cwd=job["worktree"], check=False)
         if merged.returncode != 0:
             git("merge", "--abort", cwd=job["worktree"], check=False)
@@ -796,9 +843,11 @@ def cmd_merge(arg: str) -> None:
             check=False,
         )
         if gate.returncode != 0:
+            reset = git("reset", "--hard", before, cwd=job["worktree"], check=False)
             return fail(
-                f"The gate failed after syncing with {BASE}. The worktree now contains the "
-                f"merge with {BASE} (not pushed yet). See round-{job['round']}/merge-checks.md.\n\n{gate.stdout.strip()}"
+                f"The gate failed after syncing with {BASE}. The worktree was reset to {before[:7]}"
+                + ("" if reset.returncode == 0 else f" (the reset failed: {(reset.stderr or '').strip()})")
+                + f". See round-{job['round']}/merge-checks.md.\n\n{gate.stdout.strip()}"
             )
         git("push", "origin", job["branch"], cwd=job["worktree"])
         if gh_json("pr", "view", str(job["pr"]), "--json", "isDraft")["isDraft"]:
@@ -808,21 +857,38 @@ def cmd_merge(arg: str) -> None:
         return fail(f"The merge failed:\n\n```\n{e}\n```")
     if has_remote():
         git("push", "origin", "--delete", job["branch"], check=False)
+    # GitHub can report the merge a moment after the command succeeds; give it
+    # a bounded chance instead of leaving the job in `merging` on a race.
+    deadline = time.monotonic() + 30
+    while pr_state(job) != "MERGED" and time.monotonic() < deadline:
+        time.sleep(2)
     apply_transition(sync(job), "merged")
     print(f"{job['id']}: merged PR #{job['pr']}")
 
 
+def cmd_advance(arg: str, stage: str) -> None:
+    """Advance one job. The slot decision and the move share one lock."""
+    with JobLock(ENGINE_LOCK):
+        job = sync(resolve(arg))
+        if job["stage"] in WAITING and stage not in TERMINAL | WAITING:
+            require_slot(job["id"])
+        job = apply_transition(job, stage)
+    print(f"{job['id']}: {job['stage']} (round {job['round']})")
+
+
 def cmd_feedback(arg: str, text: str) -> None:
-    job = resolve(arg)
-    require(job["stage"] == "needs-human", f"{job['id']} is in {job['stage']}, not needs-human")
-    require(text.strip(), "no feedback on stdin")
-    d = job_dir(job["id"])
-    k = len(list(d.glob("feedback-*.md"))) + 1
-    atomic_write(
-        d / f"feedback-{k}.md",
-        f"# Feedback {k}\n\nFrom @{operator()} after the job escalated.\n\n{text.strip()}\n",
-    )
-    apply_transition(sync(job), "build")
+    with JobLock(ENGINE_LOCK):
+        job = resolve(arg)
+        require(job["stage"] == "needs-human", f"{job['id']} is in {job['stage']}, not needs-human")
+        require(text.strip(), "no feedback on stdin")
+        require_slot(job["id"])
+        d = job_dir(job["id"])
+        k = len(list(d.glob("feedback-*.md"))) + 1
+        atomic_write(
+            d / f"feedback-{k}.md",
+            f"# Feedback {k}\n\nFrom @{operator()} after the job escalated.\n\n{text.strip()}\n",
+        )
+        job = apply_transition(sync(job), "build")
     print(f"{job['id']}: feedback-{k}.md, round {job['round']}")
 
 
@@ -852,7 +918,8 @@ def cmd_cost(arg: str, model: str, tokens_in: str, tokens_out: str) -> None:
     """Record one agent turn's token usage and add its priced cost to the job."""
     require(CONFIG.get("cost_tracking"), "cost tracking is off: set cost_tracking in latveria/config.json")
     price = (CONFIG.get("prices_usd_per_mtok") or {}).get(model)
-    require(price is not None, f"no price for {model!r}; add it to prices_usd_per_mtok")
+    if price is None:
+        raise Refused(f"no price for {model!r}; add it to prices_usd_per_mtok")
     if isinstance(price, dict):
         price_in, price_out = float(price.get("input", 0)), float(price.get("output", 0))
     else:
@@ -868,15 +935,16 @@ def cmd_cost(arg: str, model: str, tokens_in: str, tokens_out: str) -> None:
 
 
 def elapsed(job: dict) -> str:
-    from datetime import datetime, timezone
-
-    start = datetime.fromisoformat(job["started"].replace("Z", "+00:00"))
-    end = (
-        datetime.fromisoformat(job["ended"].replace("Z", "+00:00"))
-        if job["ended"]
-        else datetime.now(timezone.utc)
-    )
-    minutes = int((end - start).total_seconds() // 60)
+    try:
+        start = datetime.fromisoformat(job["started"].replace("Z", "+00:00"))
+        end = (
+            datetime.fromisoformat(job["ended"].replace("Z", "+00:00"))
+            if job["ended"]
+            else datetime.now(timezone.utc)
+        )
+        minutes = int((end - start).total_seconds() // 60)
+    except (AttributeError, TypeError, ValueError):
+        return "-"
     return f"{minutes // 60}h{minutes % 60:02d}m" if minutes >= 60 else f"{minutes}m"
 
 
@@ -943,41 +1011,46 @@ def cmd_status(args, as_json: bool) -> None:
 
 def cmd_recover(apply: bool) -> None:
     changed = 0
-    for job in all_jobs():
-        job = sync(job)
-        notes = []
-        worktree_exists = Path(job["worktree"]).exists()
-        plan = reconcile(job, ARTIFACTS.events(job["id"]), worktree_exists)
-        if plan["action"] != "none":
-            notes.append(f"event log says {plan['expected']}, job.json says {plan['actual']} ({plan['reason']})")
-            if apply:
+    with JobLock(ENGINE_LOCK):
+        for job in all_jobs():
+            job = sync(job)
+            notes = []
+            worktree_exists = Path(job["worktree"]).exists()
+            plan = reconcile(job, ARTIFACTS.events(job["id"]), worktree_exists)
+            if plan["action"] != "none":
+                notes.append(f"event log says {plan['expected']}, job.json says {plan['actual']} ({plan['reason']})")
+                if apply:
+                    try:
+                        if plan["action"] == "advance":
+                            if job["stage"] in WAITING and plan["expected"] not in TERMINAL | WAITING:
+                                require_slot(job["id"])
+                            job = apply_transition(job, plan["expected"])
+                        else:
+                            job = force_escalate(job, f"Recovery: {plan['reason']}.")
+                        changed += 1
+                    except Refused as e:
+                        notes.append(f"cannot resume: {e}")
+            if job["stage"] not in TERMINAL and job.get("pr"):
                 try:
-                    if plan["action"] == "advance":
-                        job = apply_transition(job, plan["expected"])
+                    if pr_state(job) == "MERGED":
+                        notes.append("PR is merged")
+                        if apply:
+                            job = apply_transition(job, "merged")
+                            changed += 1
+                except Refused:
+                    notes.append("cannot query PR")
+            if job["stage"] in {"build", "gate", "review", "approve", "merging"} and not worktree_exists:
+                notes.append("worktree missing")
+                if apply:
+                    try:
+                        job = force_escalate(
+                            job, "Recovery: the job's worktree is missing. Recreate it or give feedback."
+                        )
                         changed += 1
-                    elif legal_transition(job["stage"], "needs-human"):
-                        escalate(job, f"Recovery: {plan['reason']}.")
-                        job = apply_transition(job, "needs-human")
-                        changed += 1
-                except Refused as e:
-                    notes.append(f"cannot resume: {e}")
-        if job["stage"] not in TERMINAL and job["pr"]:
-            try:
-                if pr_state(job) == "MERGED":
-                    notes.append("PR is merged")
-                    if apply:
-                        job = apply_transition(job, "merged")
-                        changed += 1
-            except Refused:
-                notes.append("cannot query PR")
-        if job["stage"] in {"build", "gate", "review", "approve", "merging"} and not worktree_exists:
-            notes.append("worktree missing")
-            if apply and legal_transition(job["stage"], "needs-human"):
-                escalate(job, "Recovery: the job's worktree is missing. Recreate it or give feedback.")
-                job = apply_transition(job, "needs-human")
-                changed += 1
-        if notes:
-            print(f"{job['id']}: " + "; ".join(notes) + ("" if apply else " (dry)"))
+                    except Refused as e:
+                        notes.append(f"cannot escalate: {e}")
+            if notes:
+                print(f"{job['id']}: " + "; ".join(notes) + ("" if apply else " (dry)"))
     if apply:
         print(f"recover: {changed} job(s) updated")
 
@@ -1013,6 +1086,23 @@ def _money(value, flag: str) -> float:
         raise Refused(f"{flag} needs a dollar amount, got {value!r}")
     require(amount > 0, f"{flag} must be positive")
     return amount
+
+
+def _positive_float(value, flag: str) -> float:
+    try:
+        amount = float(value)
+    except (TypeError, ValueError):
+        raise Refused(f"{flag} needs a number, got {value!r}")
+    require(amount > 0, f"{flag} must be positive")
+    return amount
+
+
+def _hours_since(stamp) -> float:
+    try:
+        start = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+    except ValueError:
+        return 0.0
+    return max(0.0, (datetime.now(timezone.utc) - start).total_seconds() / 3600)
 
 
 def _count(value, flag: str) -> int:
@@ -1087,7 +1177,8 @@ def _variants(job: dict) -> list:
 
 def _variant(job: dict, vid: str) -> dict:
     match = next((v for v in _variants(job) if v.get("id") == vid), None)
-    require(match is not None, f"{job['id']}: no variant {vid}")
+    if match is None:
+        raise Refused(f"{job['id']}: no variant {vid}")
     return match
 
 
@@ -1156,37 +1247,55 @@ def cmd_variants(args) -> None:
         require(len(set(lanes)) == len(lanes), "lanes must differ: the same prompt gives the same idea")
         unknown = [lane for lane in lanes if lane not in VARIANT_LANES]
         require(not unknown, f"unknown lane(s) {', '.join(unknown)}; configured: {', '.join(VARIANT_LANES)}")
-        require(not _variants(job), f"{job['id']} already has variants; promote or clean them first")
+        current = [v for v in _variants(job) if v.get("round") == job["round"]]
+        require(not current,
+                f"{job['id']} already has variants for round {job['round']}; promote or clean them first")
         require(
             not git("status", "--porcelain", cwd=job["worktree"]).stdout.strip(),
             "the job worktree has uncommitted changes; commit or discard them before variants start",
         )
         head = git("rev-parse", "HEAD", cwd=job["worktree"]).stdout.strip()
-        job["variants"] = []
-        for k, lane in enumerate(lanes, 1):
-            vid = f"v{k}"
-            branch = f"{job['branch']}-{vid}"
-            worktree = str(REPO / ".worktrees" / f"{job['id']}-{vid}")
-            Path(worktree).parent.mkdir(parents=True, exist_ok=True)
-            if Path(worktree).exists():
-                git("worktree", "remove", "--force", worktree, check=False)
-            git("branch", "-D", branch, check=False)
-            git("worktree", "add", "-b", branch, worktree, head)
-            job["variants"].append({
-                "id": vid, "lane": lane, "agent": f"builder-{job['id']}-{vid}",
-                "branch": branch, "worktree": worktree, "base_sha": head,
-                "round": job["round"], "status": "running", "started": now(), "reason": "",
-            })
+        numbers = [
+            int(v["id"][1:]) for v in _variants(job)
+            if v.get("id", "").startswith("v") and v["id"][1:].isdigit()
+        ]
+        next_number = max(numbers, default=0) + 1
+        job["variants"] = list(_variants(job))
+        created: list[dict] = []
+        try:
+            for lane in lanes:
+                vid = f"v{next_number + len(created)}"
+                branch = f"{job['branch']}-{vid}"
+                worktree = str(REPO / ".worktrees" / f"{job['id']}-{vid}")
+                Path(worktree).parent.mkdir(parents=True, exist_ok=True)
+                if Path(worktree).exists():
+                    git("worktree", "remove", "--force", worktree, check=False)
+                git("branch", "-D", branch, check=False)
+                git("worktree", "add", "-b", branch, worktree, head)
+                variant = {
+                    "id": vid, "lane": lane, "agent": f"builder-{job['id']}-{vid}",
+                    "branch": branch, "worktree": worktree, "base_sha": head,
+                    "round": job["round"], "status": "running", "started": now(), "reason": "",
+                }
+                job["variants"].append(variant)
+                created.append(variant)
+        except Exception:
+            for variant in created:
+                _remove_variant_workspace(variant)
+                job["variants"].remove(variant)
+            raise
         job["variant_winner"] = None
         save(job)
-        for v in job["variants"]:
+        for v in created:
             print(f"{v['id']} {v['lane']}: {v['worktree']}")
 
     elif action == "select":
         require(len(rest) == 1, "variants select takes one job")
         job = sync(resolve(rest[0]))
-        variants = _variants(job)
-        require(variants, f"{job['id']} has no variants")
+        all_variants = _variants(job)
+        require(all_variants, f"{job['id']} has no variants")
+        latest = max(v.get("round", job["round"]) for v in all_variants)
+        variants = [v for v in all_variants if v.get("round", job["round"]) == latest]
         for v in variants:
             evidence = _variant_evidence(job, v)
             require(evidence, f"{v['id']} has no gate evidence: run gate.py {job['issue']} --variant {v['id']}")
@@ -1199,7 +1308,7 @@ def cmd_variants(args) -> None:
         best = ranked[0] if ranked[0]["status"] == "passed" else None
         job["variant_winner"] = best["id"] if best and VARIANT_PICK == "gate" else None
         lines = [
-            f"# Variants: {job['id']} round {job['round']}", "",
+            f"# Variants: {job['id']} round {latest}", "",
             "| Variant | Lane | Gate | Commit | Changed lines | Gate seconds | Status |",
             "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
         ]
@@ -1216,13 +1325,13 @@ def cmd_variants(args) -> None:
             lines.append(f"Promote with `job.py variants promote {job['id']} {best['id']}`.")
         else:
             lines.append("No variant passed the gate. Nothing can be promoted this round.")
-        atomic_write(job_dir(job["id"]) / f"round-{job['round']}" / "variants.md", "\n".join(lines) + "\n")
+        atomic_write(job_dir(job["id"]) / f"round-{latest}" / "variants.md", "\n".join(lines) + "\n")
         save(job)
         _board_engine(
             "build",
             f"{job['id']}: variants selected " + ", ".join(f"{v['id']} {v['lane']} {v['gate']}" for v in variants)
             + (f"; winner {best['id']}" if best and VARIANT_PICK == "gate" else ""),
-            refs=[f"round-{job['round']}/variants.md"], job_id=job["id"],
+            refs=[f"round-{latest}/variants.md"], job_id=job["id"],
         )
         print("\n".join(lines[4:]))
 
@@ -1231,8 +1340,9 @@ def cmd_variants(args) -> None:
         job = sync(resolve(rest[0]))
         variants = _variants(job)
         require(variants, f"{job['id']} has no variants")
-        vid = rest[1] if len(rest) == 2 else job.get("variant_winner")
-        require(vid, "no variant selected: run variants select, or name one")
+        vid = rest[1] if len(rest) == 2 else str(job.get("variant_winner") or "")
+        if not vid:
+            raise Refused("no variant selected: run variants select, or name one")
         winner = _variant(job, vid)
         evidence = _variant_evidence(job, winner)
         require(evidence and evidence.get("verdict") == "PASS",
@@ -1252,6 +1362,8 @@ def cmd_variants(args) -> None:
         winner["status"], winner["reason"] = "promoted", "cherry-picked onto the job branch"
         problems = []
         for v in variants:
+            if v.get("round") != winner.get("round"):
+                continue  # another round's variants are not this promotion's business
             problems += _remove_variant_workspace(v)
             if v["id"] != vid:
                 v["status"], v["reason"] = "pruned", f"{vid} won"
@@ -1371,12 +1483,34 @@ def _sync_campaign(campaign: dict) -> list:
     return changes
 
 
+def _campaign_limits(campaign: dict) -> dict:
+    """The hard, non-dollar limits: they bind even when no cost data exists."""
+    return {
+        "max_candidates": int(campaign.get("max_candidates") or CAMPAIGN_CANDIDATES),
+        "max_wall_clock_h": float(campaign.get("max_wall_clock_h") or CAMPAIGN_HOURS),
+    }
+
+
+def _limits_hit(campaign: dict) -> list:
+    limits = _campaign_limits(campaign)
+    hits = []
+    if campaign["spent_usd"] >= campaign["budget_usd"]:
+        hits.append("budget")
+    if campaign["round"] >= campaign["max_rounds"]:
+        hits.append("rounds")
+    if len(campaign["candidates"]) >= limits["max_candidates"]:
+        hits.append("candidates")
+    if _hours_since(campaign["started"]) >= limits["max_wall_clock_h"]:
+        hits.append("wall clock")
+    return hits
+
+
 def _maybe_finish(campaign: dict) -> bool:
     """A running campaign is done when nothing is open and a limit is reached."""
     if campaign["status"] != "running" or not campaign["candidates"]:
         return False
     settled = all(c["status"] in ("merged", "refused", "pruned", "abandoned") for c in campaign["candidates"])
-    if settled and (campaign["spent_usd"] >= campaign["budget_usd"] or campaign["round"] >= campaign["max_rounds"]):
+    if settled and _limits_hit(campaign):
         campaign["status"] = "done"
         campaign["ended"] = now()
         return True
@@ -1384,17 +1518,20 @@ def _maybe_finish(campaign: dict) -> bool:
 
 
 def _campaign_view(campaign: dict) -> dict:
-    counts = {}
+    counts: dict = {}
     for candidate in campaign["candidates"]:
         counts[candidate["status"]] = counts.get(candidate["status"], 0) + 1
+    limits = _campaign_limits(campaign)
     return {
         "id": campaign["id"], "mission": campaign["mission"], "status": campaign["status"],
         "round": campaign["round"], "max_rounds": campaign["max_rounds"],
         "budget_usd": campaign["budget_usd"], "spent_usd": campaign["spent_usd"],
         "budget_left_usd": round(campaign["budget_usd"] - campaign["spent_usd"], 2),
         "lanes": campaign["lanes"], "candidates": len(campaign["candidates"]),
+        "max_candidates": limits["max_candidates"], "max_wall_clock_h": limits["max_wall_clock_h"],
         "by_status": counts,
-        "should_stop": campaign["spent_usd"] >= campaign["budget_usd"] or campaign["round"] >= campaign["max_rounds"],
+        "limits_hit": _limits_hit(campaign),
+        "should_stop": bool(_limits_hit(campaign)),
         "started": campaign["started"], "ended": campaign.get("ended"),
     }
 
@@ -1407,6 +1544,7 @@ def _campaign_report(campaign: dict) -> str:
         "",
         f"Status: **{campaign['status']}** · Round {campaign['round']}/{campaign['max_rounds']} · "
         f"Spend ${campaign['spent_usd']:.2f} of ${campaign['budget_usd']:.2f} · "
+        f"Limits {view['max_candidates']} candidates / {view['max_wall_clock_h']}h · "
         f"Base {str(campaign.get('base_sha') or '-')[:8]}",
         "",
         "## Mission",
@@ -1440,7 +1578,7 @@ def _campaign_report(campaign: dict) -> str:
     if view["by_status"].get("forged") and CAMPAIGN_HUMAN_MERGE:
         needs.append(f"- {view['by_status']['forged']} forged candidate(s) wait for a human merge.")
     if view["should_stop"]:
-        needs.append("- The campaign reached its budget or round limit: stop it or raise the limit.")
+        needs.append(f"- The campaign reached a limit ({', '.join(view['limits_hit'])}): stop it or raise the limit.")
     if campaign["status"] == "paused":
         needs.append("- The campaign is paused: resume or stop it.")
     lines += needs or ["- Nothing right now."]
@@ -1454,33 +1592,46 @@ def cmd_swarm(args) -> None:
     if action == "start":
         budget = _pop(rest, "--budget")
         rounds = _pop(rest, "--rounds")
+        candidates = _pop(rest, "--candidates")
+        hours = _pop(rest, "--hours")
         lanes = _pop(rest, "--lanes")
         require(len(rest) == 1, "swarm start takes one mission file")
         mission_path = Path(rest[0])
         require(mission_path.exists(), f"no mission file {mission_path}")
         text = mission_path.read_text(encoding="utf-8")
-        cid = _next_campaign_id()
-        _campaign_dir(cid).mkdir(parents=True, exist_ok=True)
-        atomic_write(_campaign_dir(cid) / "mission.md", text)
-        campaign = {
-            "schema": 1,
-            "id": cid,
-            "mission": next((line.lstrip("# ").strip() for line in text.splitlines() if line.strip()), cid)[:200],
-            "mission_file": "mission.md",
-            "status": "running",
-            "round": 1,
-            "max_rounds": _positive_int(rounds, "--rounds") if rounds else CAMPAIGN_ROUNDS,
-            "budget_usd": _money(budget, "--budget") if budget else CAMPAIGN_BUDGET,
-            "spent_usd": 0.0,
-            "lanes": [lane.strip() for lane in (lanes.split(",") if lanes else CAMPAIGN_LANES) if lane.strip()],
-            "base_sha": git("rev-parse", "HEAD", cwd=REPO).stdout.strip(),
-            "candidates": [],
-            "started": now(),
-            "ended": None,
-        }
-        _save_campaign(campaign)
+        with JobLock(ENGINE_LOCK):
+            cid = _next_campaign_id()
+            _campaign_dir(cid).mkdir(parents=True, exist_ok=True)
+            atomic_write(_campaign_dir(cid) / "mission.md", text)
+            campaign = {
+                "schema": 1,
+                "id": cid,
+                "mission": next((line.lstrip("# ").strip() for line in text.splitlines() if line.strip()), cid)[:200],
+                "mission_file": "mission.md",
+                "status": "running",
+                "round": 1,
+                "max_rounds": _positive_int(rounds, "--rounds") if rounds else CAMPAIGN_ROUNDS,
+                "budget_usd": _money(budget, "--budget") if budget else CAMPAIGN_BUDGET,
+                "max_candidates": _positive_int(candidates, "--candidates") if candidates else CAMPAIGN_CANDIDATES,
+                "max_wall_clock_h": _positive_float(hours, "--hours") if hours else CAMPAIGN_HOURS,
+                "spent_usd": 0.0,
+                "lanes": [lane.strip() for lane in (lanes.split(",") if lanes else CAMPAIGN_LANES) if lane.strip()],
+                "base_sha": git("rev-parse", "HEAD", cwd=REPO).stdout.strip(),
+                "candidates": [],
+                "started": now(),
+                "ended": None,
+            }
+            require(campaign["lanes"], "swarm start needs at least one lane")
+            _save_campaign(campaign)
+        if not CONFIG.get("cost_tracking"):
+            print(
+                "swarm: cost tracking is off, so the dollar budget cannot bind. "
+                "The candidate, round and wall-clock limits still do.",
+                file=sys.stderr,
+            )
         _campaign_note(campaign, f"campaign started: {campaign['mission'][:160]}")
         print(f"{cid}: running · ${campaign['budget_usd']:.2f} · {campaign['max_rounds']} rounds · "
+              f"{campaign['max_candidates']} candidates · {campaign['max_wall_clock_h']}h · "
               f"lanes {', '.join(campaign['lanes'])}")
 
     elif action == "status":
@@ -1501,7 +1652,7 @@ def cmd_swarm(args) -> None:
                 detail = ", ".join(f"{k} {n}" for k, n in sorted(view["by_status"].items())) or "no candidates"
                 print(f"{view['id']} {view['status']} round {view['round']}/{view['max_rounds']} "
                       f"${view['spent_usd']:.2f}/${view['budget_usd']:.2f} {detail}"
-                      + (" · stop: budget/rounds reached" if view["should_stop"] else ""))
+                      + (f" · stop: {', '.join(view['limits_hit'])}" if view["should_stop"] else ""))
 
     elif action == "round":
         require(len(rest) == 1, "swarm round takes one campaign")
@@ -1522,6 +1673,11 @@ def cmd_swarm(args) -> None:
         require(campaign["status"] == "running", f"{campaign['id']} is {campaign['status']}")
         require(campaign["round"] <= campaign["max_rounds"], f"{campaign['id']} used all its rounds")
         require(campaign["spent_usd"] < campaign["budget_usd"], f"{campaign['id']} budget exhausted")
+        limits = _campaign_limits(campaign)
+        require(len(campaign["candidates"]) < limits["max_candidates"],
+                f"{campaign['id']} reached its candidate limit ({limits['max_candidates']})")
+        require(_hours_since(campaign["started"]) < limits["max_wall_clock_h"],
+                f"{campaign['id']} exceeded its wall-clock limit ({limits['max_wall_clock_h']}h)")
         require(lane in campaign["lanes"], f"lane {lane!r} is not in this campaign ({', '.join(campaign['lanes'])})")
         require(not any(c["job"] == job["id"] for c in campaign["candidates"]),
                 f"{job['id']} is already a candidate")
@@ -1551,7 +1707,7 @@ def cmd_swarm(args) -> None:
                            refs=[candidate["job"]])
         if finished:
             _campaign_note(campaign, "campaign done: budget or rounds reached with nothing open")
-        counts = {}
+        counts: dict = {}
         for candidate in campaign["candidates"]:
             counts[candidate["status"]] = counts.get(candidate["status"], 0) + 1
         print(f"{campaign['id']}: ${campaign['spent_usd']:.2f} of ${campaign['budget_usd']:.2f}; "
@@ -1603,6 +1759,10 @@ def cmd_doctor() -> None:
         report("git", False, str(e))
     gh_bin = shutil.which("gh")
     report("gh", gh_bin is not None, gh_bin or "not installed (needed for GitHub operations)")
+    if gh_bin:
+        auth = run([*gh_argv(), "auth", "status"], check=False)
+        detail = ((auth.stdout or "") + (auth.stderr or "")).strip().splitlines()
+        report("gh auth", auth.returncode == 0, detail[0] if detail else "no output")
     report("config.json", isinstance(CONFIG, dict), f"{len(CONFIG)} keys from {ENGINE / 'config.json'}")
     try:
         probe = STATE / ".write-probe"
@@ -1629,6 +1789,14 @@ def cmd_doctor() -> None:
         report("board", False, f"{BOARD.root}: {e}")
     report("swarm config", isinstance(CONFIG.get("swarm"), dict),
            f"max_variants {MAX_VARIANTS}, lanes {', '.join(VARIANT_LANES)}")
+    report("dashboard", (ENGINE / "dashboard.html").exists(), str(ENGINE / "dashboard.html"))
+    if os.name == "nt":
+        report("checks.ps1", (ENGINE / "checks.ps1").exists(), str(ENGINE / "checks.ps1"))
+    if SWARM_DIR.exists():
+        try:
+            report("campaigns", True, f"{len(_campaigns())} campaign(s) in {SWARM_DIR}")
+        except Refused as e:
+            report("campaigns", False, str(e))
     if ((CONFIG.get("swarm") or {}).get("sandbox") or {}).get("enabled"):
         report("docker", shutil.which("docker") is not None, "needed by swarm.sandbox")
     if os.name == "nt" and not CONFIG.get("checks_argv") and CONFIG.get("checks_command"):
@@ -1651,6 +1819,8 @@ def cmd_cleanup() -> None:
             for variant in _variants(job):
                 problems += _remove_variant_workspace(variant)
             print(f"{job['id']}: cleaned" + (f" (problems: {'; '.join(problems)})" if problems else ""))
+    for path in sorted(STATE.glob("_forge-wt-*")):
+        shutil.rmtree(path, ignore_errors=True)
     git("worktree", "prune", check=False)
 
 
@@ -1683,8 +1853,7 @@ def main(argv) -> None:
         elif cmd == "start" and len(rest) == 1 and rest[0].isdigit():
             cmd_start(rest[0])
         elif cmd == "advance" and len(rest) == 2:
-            job = apply_transition(sync(resolve(rest[0])), rest[1])
-            print(f"{job['id']}: {job['stage']} (round {job['round']})")
+            cmd_advance(rest[0], rest[1])
         elif cmd == "merge" and len(rest) == 1:
             cmd_merge(rest[0])
         elif cmd == "feedback" and len(rest) == 1:
@@ -1724,7 +1893,7 @@ def main(argv) -> None:
             cmd_swarm(rest)
         else:
             raise Refused(f"bad arguments: {' '.join(args)}\n\n{__doc__.strip()}")
-    except Refused as e:
+    except (Refused, OSError) as e:
         die("job", str(e))
 
 

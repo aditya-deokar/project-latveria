@@ -93,4 +93,4 @@ Supporting references:
 | 07 OpenCode target | ✅ Complete (M2: both surfaces working) |
 | 08 Pilot & metrics | ✅ Complete (5/5 merged, baseline recorded) |
 | 09 Adapter architecture | ✅ Complete (strict validation passes) |
-| 10 Release & distribution | ◐ v0.1.1 published; v1.0/Marketplace pending |
+| 10 Release & distribution | ◐ v0.2.0 published on npm; v0.3.0 prepared on `audit-2026-12-17` (publish pending); v1.0/Marketplace submission pending |

@@ -1,15 +1,11 @@
 import { Plugin } from "@opencode/plugin"
 import { existsSync, readFileSync } from "node:fs"
 import path from "node:path"
-import { loadAgents, PLUGIN_DIR, stripFrontmatter } from "./agents"
-import { runEngine, type BridgeOptions } from "./bridge"
+import { loadAgents, stripFrontmatter } from "./agents.ts"
+import { runEngine, type BridgeOptions } from "./bridge.ts"
+import { dataRoot, PLUGIN_DIR, stateRoot } from "./paths.ts"
 
 type Models = Record<string, string | undefined>
-
-/** Job state root, mirroring the engine's ADR-0002 resolution. */
-function stateRoot(directory: string): string {
-  return process.env.LATVERIA_STATE_ROOT ?? path.join(directory, ".latveria", "jobs")
-}
 
 /** Model per tier: plugin options win over .opencode/latveria-models.json. */
 function modelOverrides(directory: string, options: Record<string, unknown>): Models {
@@ -45,7 +41,7 @@ function orchestratorPrompt(directory: string, request: string): string {
     "Tool mapping in this environment:",
     "- Drive the engine with `latveria_job`, `latveria_gate`, `latveria_route` and `latveria_status`.",
     "- Spawn subagents with the host's subagent/task tool; read files with the host's read tool.",
-    "- This session denies edits to job state, `latveria/config.json`, `latveria/checks.sh` and `latveria/bin/**`.",
+    "- This session denies edits to job state, the board and campaigns, `latveria/config.json`, the checks, the engine modules, `hooks.json` and the benchmark tasks.",
     "- Never edit job state files: the engine is the only writer.",
   ].join("\n")
   return `${procedure}\n\n---\n\n${surface}\n\n---\n\nUser request:\n${request}`
@@ -77,16 +73,29 @@ export default Plugin.define({
         description: "Run or talk to Project Latveria (queue, one issue, feedback, status)",
         execute: async ({ sessionID, prompt, delivery }) => {
           const state = stateRoot(directory)
+          const data = dataRoot(directory, state)
           const posix = (value: string) => value.split(path.sep).join("/")
-          const denyFor = (absolute: string, relative: string) =>
-            [...new Set([absolute, posix(absolute), relative, posix(relative), `**/${posix(relative)}`])]
+          const relOf = (target: string) => {
+            const relative = posix(path.relative(directory, target))
+            return relative && !relative.startsWith("..") ? relative : null
+          }
+          const denyFor = (absolute: string, relative: string | null) =>
+            [...new Set([absolute, posix(absolute), ...(relative ? [relative, `**/${relative}`] : [])])]
+          const tree = (root: string) => denyFor(path.join(root, "**"), relOf(root) ? `${relOf(root)}/**` : null)
           const resources = [
-            ...denyFor(path.join(state, "**"), ".latveria/jobs/**"),
+            ...tree(state),
+            ...tree(path.join(data, "board")),
+            ...tree(path.join(data, "swarm")),
             ...denyFor(path.join(directory, "latveria", "config.json"), "latveria/config.json"),
             ...denyFor(path.join(directory, "latveria", "checks.sh"), "latveria/checks.sh"),
             ...denyFor(path.join(directory, "latveria", "checks.ps1"), "latveria/checks.ps1"),
             ...denyFor(path.join(directory, "latveria", "bin", "**"), "latveria/bin/**"),
+            ...denyFor(path.join(directory, "latveria", "core", "**"), "latveria/core/**"),
+            ...denyFor(path.join(directory, "latveria", "adapters", "**"), "latveria/adapters/**"),
+            ...denyFor(path.join(directory, "hooks.json"), "hooks.json"),
+            ...denyFor(path.join(directory, "bench", "tasks", "**"), "bench/tasks/**"),
             "**/job.json",
+            "**/campaign.json",
           ]
           await ctx.session.update({
             sessionID,

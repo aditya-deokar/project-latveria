@@ -16,20 +16,23 @@ patterns, where `*` also matches `/`). Adding new files is fine.
 
 import json
 import os
-import subprocess
 import sys
-import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from _lib import (  # noqa: E402
+    Refused,
+    atomic_write,
     base_ref,
     die,
     git,
     load_config,
     now,
+    read_job,
+    run_captured,
     safe_name,
+    scrubbed_env,
     state_root,
 )
 from latveria.core.policy import checks_argv as resolve_checks  # noqa: E402
@@ -39,35 +42,20 @@ CONFIG = load_config()
 STATE = state_root(CONFIG)
 TAIL = 80
 CHECKS_TIMEOUT = float(CONFIG.get("checks_timeout_s") or 3600)
+CHECKS_ENV_ALLOW = [str(name) for name in (CONFIG.get("checks_env_allow") or [])]
 
 
 def run_checks(worktree: Path, argv: list):
-    """Run the checks with a timeout; kill the whole process tree on expiry."""
-    start = time.monotonic()
-    kwargs = {}
-    if os.name == "nt":
-        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
-    else:
-        kwargs["start_new_session"] = True
-    proc = subprocess.Popen(
-        argv, cwd=str(worktree), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **kwargs
-    )
-    try:
-        out, err = proc.communicate(timeout=CHECKS_TIMEOUT)
-        return proc.returncode, (out or "") + (err or ""), int(time.monotonic() - start)
-    except subprocess.TimeoutExpired:
-        if os.name == "nt":
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
-        else:
-            import signal
+    """Run the checks with a timeout; the shared helper kills the whole tree.
 
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except OSError:
-                proc.kill()
-        out, err = proc.communicate()
-        log = (out or "") + (err or "") + f"\n[latveria] checks timed out after {CHECKS_TIMEOUT:.0f}s and were killed\n"
-        return 124, log, int(time.monotonic() - start)
+    Credential-shaped environment variables are withheld unless config
+    `checks_env_allow` names them: a branch's code should never inherit the
+    user's tokens just because the gate executed it.
+    """
+    code, log, seconds, _ = run_captured(
+        argv, cwd=worktree, timeout=CHECKS_TIMEOUT, env=scrubbed_env(CHECKS_ENV_ALLOW)
+    )
+    return code, log, int(seconds)
 
 
 def resolve_job_id(arg: str) -> str:
@@ -78,18 +66,18 @@ def resolve_job_id(arg: str) -> str:
         for path in sorted(STATE.iterdir()):
             manifest = path / "job.json"
             if manifest.exists():
-                data = json.loads(manifest.read_text(encoding="utf-8"))
+                data = read_job(manifest)
                 if data.get("issue") == int(arg):
                     return path.name
     die("gate", f"no job for issue #{arg}")
 
 
-def gate(job_id: str, merge: bool, checks: str, as_json: bool, variant: str = None) -> int:
+def gate(job_id: str, merge: bool, checks: str | None, as_json: bool, variant: str | None = None) -> int:
     job_id = resolve_job_id(job_id)
     job_path = STATE / job_id / "job.json"
     if not job_path.exists():
         die("gate", f"no job {job_id}")
-    job = json.loads(job_path.read_text(encoding="utf-8"))
+    job = read_job(job_path)
     if variant:
         if merge:
             die("gate", "--variant and --merge cannot be combined")
@@ -130,7 +118,7 @@ def gate(job_id: str, merge: bool, checks: str, as_json: bool, variant: str = No
     verdict = "PASS" if not problems else "FAIL"
 
     name = "merge-checks" if merge else "checks"
-    (round_path / f"{name}.log").write_text(log, encoding="utf-8")
+    atomic_write(round_path / f"{name}.log", log)
     evidence = {
         "verdict": verdict,
         "commit": commit,
@@ -141,7 +129,7 @@ def gate(job_id: str, merge: bool, checks: str, as_json: bool, variant: str = No
     }
     if variant:
         evidence["variant"] = variant
-    (round_path / f"{name}.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
+    atomic_write(round_path / f"{name}.json", json.dumps(evidence, indent=2) + "\n")
 
     tail = "\n".join(log.rstrip().splitlines()[-TAIL:])
     checks_line = (
@@ -154,13 +142,13 @@ def gate(job_id: str, merge: bool, checks: str, as_json: bool, variant: str = No
         f"Worktree: {'dirty' if dirty else 'clean'}",
         f"Commit {commit[:7]}",
     ] + [f"Problem: {problem}" for problem in problems]
-    (round_path / f"{name}.md").write_text(
+    atomic_write(
+        round_path / f"{name}.md",
         f"GATE: {verdict}\nCOMMIT: {commit}\n\n"
         "## Summary\n" + "\n".join(f"- {s}" for s in summary) + "\n\n"
         "## Protected paths\n"
         + ("\n".join(f"- {p}" for p in protected) if protected else "None changed.")
         + f"\n\n## checks\nExit {code} in {seconds}s. Last {TAIL} lines of {name}.log:\n\n```\n{tail}\n```\n",
-        encoding="utf-8",
     )
 
     if as_json:
@@ -175,7 +163,10 @@ def gate(job_id: str, merge: bool, checks: str, as_json: bool, variant: str = No
 
 
 def main(argv) -> None:
-    args, merge, as_json, checks, variant = [], False, False, None, None
+    args: list[str] = []
+    merge = as_json = False
+    checks: str | None = None
+    variant: str | None = None
     i = 0
     while i < len(argv):
         a = argv[i]
@@ -203,4 +194,8 @@ def main(argv) -> None:
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    except (Refused, OSError) as e:
+        print(f"gate: {e}", file=sys.stderr)
+        sys.exit(2)

@@ -87,6 +87,25 @@ class BenchTestCase(unittest.TestCase):
         self.assertNotEqual(missing.returncode, 0)
         self.assertIn("no results file", missing.stderr)
 
+    def test_score_validates_cost(self):
+        for cost in ("-1", "nan"):
+            res = self.bench("score", "01-demo", str(self.fixed), "--cost", cost)
+            self.assertNotEqual(res.returncode, 0, cost)
+            self.assertIn("non-negative", res.stderr)
+
+    def test_report_escapes_result_fields(self):
+        results = self.tmp / "results.jsonl"
+        results.write_text(
+            json.dumps({"task": "<img src=x>", "label": "l", "ok": True,
+                        "tests": "<b>1</b>", "seconds": 1, "cost_usd": 0}) + "\n",
+            encoding="utf-8",
+        )
+        out = self.tmp / "report.html"
+        self.assertEqual(self.bench("report", str(results), "--html", str(out)).returncode, 0)
+        page = out.read_text(encoding="utf-8")
+        self.assertNotIn("<img src=x>", page)
+        self.assertNotIn("<b>1</b>", page)
+
 
 if __name__ == "__main__":
     unittest.main()

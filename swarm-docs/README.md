@@ -4,9 +4,12 @@ Analysis of the cloned **Build your first agent swarm** project
 (`build-your-first-agent-swarm/`) and a concrete plan for bringing its best
 ideas into Project Latveria.
 
-**Status:** planning only. Nothing in this folder changes shipped behavior.
-Latveria's delivery pipeline stays as it is until each phase below is proven
-by measurement.
+**Status:** the mechanisms described here are implemented as engine commands,
+artifacts and config (S0–S5); the statistical validation of the swarm track is
+still open. Per-phase status is in `03-integration-plan.md`, and the system
+audit with its remediation state is `audit.md`. Nothing in this folder changes
+shipped behavior: these documents are the design record and the explanation of
+why.
 
 ---
 

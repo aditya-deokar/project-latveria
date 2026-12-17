@@ -136,7 +136,7 @@ def _hidden_output(work: Path, hidden: Path) -> subprocess.CompletedProcess:
 
 
 def cmd_score(task_id: str, target: Path, label: str, cost: float, record) -> int:
-    task = load_task(task_id)
+    load_task(task_id)  # validates the id and the task metadata
     hidden = task_dir(task_id) / "hidden"
     require(hidden.is_dir(), f"{task_id} has no hidden tests")
     require(target.is_dir(), f"not a directory: {target}")
@@ -153,7 +153,7 @@ def cmd_score(task_id: str, target: Path, label: str, cost: float, record) -> in
     row = {
         "ts": now(), "task": task_id, "label": label, "ok": res.returncode == 0,
         "tests": int(ran.group(1)) if ran else 0,
-        "failure": failed.group(1) if failed else None,
+        "failure": failed.group(1) if failed else ("no tests ran" if res.returncode and not ran else None),
         "seconds": seconds, "cost_usd": round(cost, 6),
     }
     if record:
@@ -193,7 +193,7 @@ def _read_results(path: Path) -> list:
 
 
 def _summary(rows: list) -> dict:
-    groups = {}
+    groups: dict = {}
     for row in rows:
         groups.setdefault(row.get("task", "?"), []).append(row)
     per = {}
@@ -227,7 +227,7 @@ def _html(summary: dict, rows: list) -> str:
         f'<tr class="{ "ok" if r.get("ok") else "bad" }"><td>{html.escape(str(r.get("task", "")))}</td>'
         f'<td>{html.escape(str(r.get("label", "")))}</td>'
         f'<td>{"PASS" if r.get("ok") else "FAIL"}</td>'
-        f'<td>{r.get("tests", 0)}</td><td>{r.get("seconds", 0)}s</td>'
+        f'<td>{html.escape(str(r.get("tests", 0)))}</td><td>{html.escape(str(r.get("seconds", 0)))}s</td>'
         f'<td>${float(r.get("cost_usd") or 0):.2f}</td>'
         f'<td>{html.escape(str(r.get("failure") or ""))}</td></tr>'
         for r in rows
@@ -309,19 +309,21 @@ def main(argv) -> None:
         cmd_prepare(rest[0], root or (data_root(CONFIG) / "bench"))
     elif action == "score":
         label, cost, record = "", 0.0, None
-        for flag, cast in (("--label", str), ("--cost", float), ("--record", Path)):
-            if flag in rest:
-                i = rest.index(flag)
-                require(i + 1 < len(rest), f"{flag} needs a value")
-                value = cast(rest[i + 1])
-                del rest[i:i + 2]
-                if flag == "--label":
-                    label = value
-                elif flag == "--cost":
-                    cost = value
-                else:
-                    record = value
+        for flag in ("--label", "--cost", "--record"):
+            if flag not in rest:
+                continue
+            i = rest.index(flag)
+            require(i + 1 < len(rest), f"{flag} needs a value")
+            value = rest[i + 1]
+            del rest[i:i + 2]
+            if flag == "--label":
+                label = value
+            elif flag == "--cost":
+                cost = float(value)
+            else:
+                record = Path(value)
         require(len(rest) == 2, "score takes a task and a directory")
+        require(math.isfinite(cost) and cost >= 0, "--cost must be a non-negative number")
         sys.exit(cmd_score(rest[0], Path(rest[1]), label, cost, record))
     elif action == "report":
         out = None
@@ -339,5 +341,5 @@ def main(argv) -> None:
 if __name__ == "__main__":
     try:
         main(sys.argv[1:])
-    except Refused as e:
+    except (Refused, OSError) as e:
         die("bench", str(e))

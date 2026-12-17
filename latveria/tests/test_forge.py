@@ -10,11 +10,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BIN = ROOT / "latveria" / "bin"
+FAST = os.environ.get("LATVERIA_FAST") == "1"
 CHECKS = (
     "import sys\n"
     "from pathlib import Path\n"
@@ -22,6 +24,7 @@ CHECKS = (
 )
 
 
+@unittest.skipIf(FAST, "LATVERIA_FAST=1")
 class ForgeTestCase(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="latveria-forge-"))
@@ -166,6 +169,26 @@ class ForgeTestCase(unittest.TestCase):
         second = self.evidence()
         self.assertEqual(second["base"]["source"], "cache")
         self.assertEqual(second["base"]["stats"]["attempts"], 2)
+        self.assertIn("packages", second["fingerprint"])
+        self.assertTrue(second["fingerprint"]["executable"])
+
+    def test_timeout_kills_the_process_tree(self):
+        marker = (self.tmp / "late-marker.txt").as_posix()
+        checks = (
+            "import subprocess, sys, time\n"
+            "subprocess.Popen([sys.executable, '-c', "
+            f"\"import time, pathlib; time.sleep(5); pathlib.Path(r'{marker}').write_text('x')\"])\n"
+            "time.sleep(60)\n"
+        )
+        (self.repo / "latveria" / "checks.py").write_text(checks, encoding="utf-8")
+        self.git("add", "latveria/checks.py")
+        self.git("commit", "-m", "hanging checks")
+        self.write_config(run_timeout_s=1)
+        self.candidate(extra={"notes.py": "# c\n"})
+        res = self.forge()
+        self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+        time.sleep(6)
+        self.assertFalse(Path(marker).exists(), "a grandchild of the checks survived the timeout")
 
     def test_baseline_cache_is_invalidated_by_a_checks_change(self):
         self.candidate(extra={"notes.py": "# c\n"})

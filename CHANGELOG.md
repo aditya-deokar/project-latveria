@@ -7,6 +7,41 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-17
+
+### Added
+
+- `metrics.py --calibrate [--runs N]`: repeated runs of the repository checks on one unchanged tree, reporting pass-rate spread and seconds statistics, so `forge.noise_pass_rate` is measured instead of guessed. Measured on 2026-12-17: 3/3 pass, spread 0.0 (recorded in `metrics/BASELINE.md`).
+- Threat model (`docs/THREAT-MODEL.md`), node-based tests for the OpenCode plugin and the Command Board, and a full PR-lifecycle engine test against a bare remote with the fake `gh`.
+- `LATVERIA_FAST=1` skips the slow integration tests; a Python 3.10 CI leg; a backup/restore runbook; campaign cards in the Command Board; `doctor` checks for `gh auth`, the dashboard, `checks.ps1` and campaigns.
+
+### Changed
+
+- OpenCode package: the engine and skill references are bundled at pack time (`npm run check-pack`), agent loading merges workspace and bundled prompts, the state/data roots mirror the engine, and `@opencode/plugin` is pinned to `^2.5.1`.
+- The gate and forge share one process-tree timeout helper; forge baselines are keyed on the interpreter and installed packages too.
+- Ruff widened to `E4,E7,E9,F`; mypy (Python 3.10 target) and a coverage gate (88%) run in CI.
+
+### Fixed
+
+- Audit P0 (2026-12-17):
+  - Recovery can always park a stuck job: a forced, journaled `needs-human` escalation replaces the normal transition preconditions when the event log shows an unfinished transition, and the missing-worktree path no longer exits with an uncaught refusal.
+  - `job.json` is validated on load everywhere (optional fields, timestamps, reviewer map), and every CLI reports a bad record or a missing `gh` as a one-line error instead of a traceback.
+  - The concurrency slot is decided under one engine lock for create, needs-info resume, feedback and recover.
+  - Protected paths now include `checks.ps1`, the core and adapters, the hook config and the benchmark tasks; the Antigravity hook matches.
+  - Campaigns enforce candidate and wall-clock caps besides the dollar budget (which needs cost tracking); the unused `variant_budget_usd` was removed and `max_variants` defaults to 3.
+- Audit P1 (2026-12-17):
+  - The gate withholds credential-shaped environment variables from the checks unless `checks_env_allow` names them.
+  - The Command Board renders the status line as text, escapes every job field, restricts link schemes and sanitizes reviewer names in URLs.
+  - The pilot collector tolerates corrupt job records, orders rounds numerically, derives escalation from the event log, honors the state root and escapes table cells.
+  - The variant lifecycle keeps ids unique across rounds, starts in later rounds, rolls back a partial start, promotes within the winner's round, and cleanup removes forge worktrees.
+  - The hook guards the `PLUGIN_DATA` fallback, normalizes Windows path case and expands `~`.
+- Audit P2 (2026-12-17):
+  - `job.py merge` waits for GitHub's merged state and resets the worktree when the post-sync gate fails (tested).
+  - Campaign ids are allocated under the engine lock; the gate writes evidence atomically; sandbox containers are named, timed out and removed.
+  - Job and campaign `schema` versions are validated; metrics reads tokens from usage events; the benchmark report escapes every field and validates cost.
+  - Artifact readers tolerate invalid UTF-8, and the pilot collector does too.
+  - The forge retries when the base side is also mostly invalid.
+
 ## [0.2.0] - 2026-12-11
 
 ### Added
@@ -91,7 +126,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   CLI.
 - Pilot metrics have not been collected yet (`metrics/BASELINE.md`).
 
-[Unreleased]: https://github.com/aditya-deokar/project-latveria/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/aditya-deokar/project-latveria/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/aditya-deokar/project-latveria/releases/tag/v0.3.0
 [0.2.0]: https://github.com/aditya-deokar/project-latveria/releases/tag/v0.2.0
 [0.1.1]: https://github.com/aditya-deokar/project-latveria/releases/tag/v0.1.1
 [0.1.0]: https://github.com/aditya-deokar/project-latveria/releases/tag/v0.1.0

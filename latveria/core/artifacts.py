@@ -10,17 +10,21 @@ from pathlib import Path
 
 def read_first_line(path: Path):
     try:
-        return path.read_text(encoding="utf-8").split("\n", 1)[0].strip()
-    except FileNotFoundError:
+        return path.read_text(encoding="utf-8", errors="replace").split("\n", 1)[0].strip()
+    except OSError:
         return None
 
 
 def read_header(path: Path) -> dict:
     """KEY: value lines at the top of an artifact, up to the first blank line."""
-    fields = {}
+    fields: dict = {}
     if not path.exists():
         return fields
-    for line in path.read_text(encoding="utf-8").splitlines():
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return fields
+    for line in text.splitlines():
         if not line.strip():
             break
         key, _, value = line.partition(":")
@@ -32,9 +36,13 @@ def read_section(path: Path, heading: str):
     """Body of a `## heading` section, or None."""
     if not path.exists():
         return None
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
     match = re.search(
         rf"^## {re.escape(heading)}\n(.*?)(?=^## |\Z)",
-        path.read_text(encoding="utf-8"),
+        text,
         re.M | re.S,
     )
     return match.group(1).strip() if match else None

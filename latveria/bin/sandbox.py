@@ -21,21 +21,20 @@ scratch directory that is removed afterwards.
 
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from _lib import die, load_config, safe_name, state_root  # noqa: E402
+from _lib import Refused, die, load_config, looks_secret, read_job, safe_name, state_root  # noqa: E402
 from latveria.core.sandbox import build_plan, docker_argv, settings  # noqa: E402
 
 CONFIG = load_config()
 STATE = state_root(CONFIG)
-_SECRET_NAME = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)", re.I)
 
 
 def _job(arg: str) -> dict:
@@ -44,7 +43,7 @@ def _job(arg: str) -> dict:
             for path in sorted(STATE.iterdir()):
                 manifest = path / "job.json"
                 if manifest.exists():
-                    data = json.loads(manifest.read_text(encoding="utf-8"))
+                    data = read_job(manifest)
                     if data.get("issue") == int(arg):
                         return data
         die("sandbox", f"no job for issue #{arg}")
@@ -52,10 +51,10 @@ def _job(arg: str) -> dict:
     path = STATE / arg / "job.json"
     if not path.exists():
         die("sandbox", f"no job {arg}")
-    return json.loads(path.read_text(encoding="utf-8"))
+    return read_job(path)
 
 
-def _worktree(job: dict, variant: str) -> Path:
+def _worktree(job: dict, variant: str | None) -> Path:
     if not variant:
         return Path(job["worktree"])
     match = next((v for v in job.get("variants") or [] if v.get("id") == variant), None)
@@ -94,7 +93,7 @@ def main(argv) -> int:
     if len(args) < 2:
         die("sandbox", __doc__.strip())
     for name in env_names:
-        if _SECRET_NAME.search(name) and name not in allowed:
+        if looks_secret(name) and name not in allowed:
             die("sandbox", f"{name} looks like a credential; pass --allow-secret {name} if you really mean it")
 
     job = _job(args[0])
@@ -116,10 +115,20 @@ def main(argv) -> int:
             die("sandbox", "docker is not installed")
         # Only the names in argv (-e NAME) reach the container; the host env
         # is inherited by the docker CLI, not by the container.
-        return subprocess.run(argv, env={**os.environ}).returncode
+        name = f"latveria-sandbox-{os.getpid()}-{int(time.time())}"
+        argv = [argv[0], argv[1], "--name", name, *argv[2:]]
+        timeout = float(((CONFIG.get("swarm") or {}).get("sandbox") or {}).get("timeout_s") or 3600)
+        try:
+            return subprocess.run(argv, env={**os.environ}, timeout=timeout).returncode
+        except subprocess.TimeoutExpired:
+            subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+            die("sandbox", f"the container exceeded {timeout:.0f}s and was removed")
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (Refused, OSError) as e:
+        die("sandbox", str(e))

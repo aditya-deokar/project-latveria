@@ -165,12 +165,17 @@ class MetricsTestCase(unittest.TestCase):
 
     def test_json_per_job(self):
         self.seed()
+        events = self.state / "001-alpha" / "events.jsonl"
+        with events.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"kind": "usage", "model": "m", "tokens_in": 10,
+                                     "tokens_out": 5, "usd": 0.1}) + "\n")
         job = next(j for j in self.run_json()["jobs"] if j["job"] == "001-alpha")
         self.assertEqual(job["gate_first"], "FAIL")
         self.assertEqual((job["gates_passed"], job["gates_total"]), (1, 2))
         self.assertEqual((job["review_changes"], job["reviews"]), (1, 2))
         self.assertEqual(job["escalations"], 1)
         self.assertEqual(job["cost_usd"], 1.5)
+        self.assertEqual(job["tokens"], {"in": 10, "out": 5, "usd": 0.1})
         self.assertEqual(job["round"], 2)
         self.assertEqual(job["wall_seconds"], 7200)
         self.assertIn("build", job["stage_seconds"])
@@ -249,6 +254,21 @@ class MetricsTestCase(unittest.TestCase):
         self.assertIn("001-alpha", res.stdout)
         self.assertIn("skipping 009-broken", res.stderr)
         self.assertEqual(self.run_json()["skipped"], 1)
+
+    def test_calibrate_measures_check_noise(self):
+        config = json.loads((self.repo / "latveria" / "config.json").read_text(encoding="utf-8"))
+        config["checks_argv"] = [sys.executable, "-c", "import sys; sys.exit(0)"]
+        (self.repo / "latveria" / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        res = self.run_metrics("--calibrate", "--runs", "2", "--json")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        data = json.loads(res.stdout)
+        self.assertEqual(data["attempts"], 2)
+        self.assertEqual(data["pass_rate"], 1.0)
+        self.assertEqual(data["pass_spread"], 0.0)
+        self.assertIsNotNone(data["seconds_median"])
+        res = self.run_metrics("--calibrate", "--runs", "1")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("at least 2", res.stderr)
 
 
 if __name__ == "__main__":
