@@ -2,7 +2,7 @@
 
 **Milestone:** post-0.3.0 hardening · **Effort:** L · **Depends on:** PR #4 (`0.3.0`) merged · **Serves:** the 2026-12-17 real-job report from `broll-maker/velora` (14 items)
 
-**Status:** ◐ Phases 0–5 complete (all 14 report items addressed; final PR and release next)
+**Status:** ✅ Phases 0–6 complete (2026-12-17) — PR [#5](https://github.com/aditya-deokar/project-latveria/pull/5) open, stacked on #4; npm publish and tag after merge
 
 **Branch:** `ux-reliability-2026-12-17` · **Release:** `0.4.0`
 
@@ -580,7 +580,8 @@ script below is the recipe when a fresh capture is wanted:
 - [x] Before/after screenshots exist for every dashboard change; the OpenCode
   surface is captured or explained.
 - [x] `0.4.0` is aligned across manifests, README and CHANGELOG.
-- [ ] PR opened with the template above and the plan checkboxes updated.
+- [x] PR opened: [#5](https://github.com/aditya-deokar/project-latveria/pull/5)
+  (stacked on #4) with the template above and the plan checkboxes updated.
 
 ---
 
