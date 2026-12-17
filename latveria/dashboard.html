@@ -225,6 +225,16 @@
   }
   footer .gold { color: var(--gold); }
 
+  .campaigns {
+    display: flex; gap: 10px; flex-wrap: wrap; padding: 0 32px; margin-top: 16px;
+  }
+  .campaign {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 10px 14px; font-family: var(--mono); font-size: 11.5px; color: var(--muted);
+  }
+  .campaign b { color: var(--text); }
+  .campaign .over { color: var(--human); }
+
   @media (max-width: 1100px) {
     .board { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 28px; }
     .col-head::after { display: none; }
@@ -256,6 +266,7 @@
   <div class="status" id="status">connecting…</div>
 </header>
 <div id="banner"></div>
+<section class="campaigns" id="campaigns"></section>
 <main class="board" id="board"></main>
 <footer>
   <span>/latveria run</span>
@@ -284,6 +295,11 @@
 <script>
 const POLL_MS = 2000
 const JOBS = ((new URLSearchParams(location.search).get('jobs') || 'jobs')).replace(/\/?$/, '/')
+// Shared data (board, campaigns) lives beside a `jobs` state root; see ADR-0008.
+function dataDir(jobs) {
+  return jobs.endsWith('jobs/') ? jobs.slice(0, -'jobs/'.length) : jobs
+}
+const DATA = dataDir(JOBS)
 
 // The seven chambers of the pipeline.
 const COLUMNS = [
@@ -478,6 +494,7 @@ async function poll() {
   try {
     jobs = await loadJobs()
     await render()
+    renderCampaigns(await loadCampaigns())
     if (openJobId) await refreshDrawer()
     setStatus(`${JOBS} · ${new Date().toLocaleTimeString()}`)
   } catch (err) {
@@ -497,6 +514,44 @@ async function loadJobs() {
     .filter((h) => h && !h.startsWith('.'))
     .sort()
   return Promise.all(ids.map(async (id) => JSON.parse(await fetchText(`${JOBS}${encodeURIComponent(id)}/job.json`))))
+}
+
+// ---- Campaigns -------------------------------------------------------------
+
+async function loadCampaigns() {
+  let listing
+  try { listing = await fetchText(`${DATA}swarm/`) } catch { return [] }
+  const doc = new DOMParser().parseFromString(listing, 'text/html')
+  const ids = [...doc.querySelectorAll('a')]
+    .map((a) => decodeURIComponent(a.getAttribute('href')))
+    .filter((h) => h.endsWith('/'))
+    .map((h) => h.replace(/\/+$/, '').split('/').pop())
+    .filter((h) => h && !h.startsWith('.'))
+    .sort()
+  const out = []
+  for (const id of ids) {
+    try { out.push(JSON.parse(await fetchText(`${DATA}swarm/${encodeURIComponent(id)}/campaign.json`))) } catch { /* one bad campaign */ }
+  }
+  return out
+}
+
+function campaignCard(c) {
+  const round = c.max_rounds ? `round ${c.round || 0}/${c.max_rounds}` : ''
+  const candidates = c.max_candidates ? `${(c.candidates || []).length}/${c.max_candidates} candidates` : ''
+  const detail = [round, candidates].filter(Boolean).join(' · ')
+  const over = Number(c.spent_usd || 0) >= Number(c.budget_usd || 0)
+  return `<article class="campaign" data-campaign="${esc(c.id)}">
+    <b>${esc(c.id)}</b> ${esc(c.status || '?')}${detail ? ` · ${esc(detail)}` : ''}
+    · <span class="${over ? 'over' : ''}">$${Number(c.spent_usd || 0).toFixed(2)}/$${Number(c.budget_usd || 0).toFixed(2)}</span>
+    <div>${esc(c.mission || '')}</div></article>`
+}
+
+let lastCampaigns = ''
+function renderCampaigns(campaigns) {
+  const html = campaigns.map(campaignCard).join('')
+  if (html === lastCampaigns) return
+  lastCampaigns = html
+  $('campaigns').innerHTML = html || '<div class="empty">No campaigns.</div>'
 }
 
 // ---- Drawer ----------------------------------------------------------------

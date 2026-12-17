@@ -71,3 +71,5 @@ def validate_campaign(campaign: dict) -> None:
         or campaign["max_wall_clock_h"] <= 0
     ):
         raise Refused("campaign.json: max_wall_clock_h out of range")
+    if "schema" in campaign and campaign["schema"] != 1:
+        raise Refused(f"campaign.json: unsupported schema {campaign['schema']!r} (this engine writes 1)")

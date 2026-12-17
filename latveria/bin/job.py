@@ -51,6 +51,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -832,6 +833,7 @@ def cmd_merge(arg: str) -> None:
 
     try:
         git("fetch", "origin", BASE)
+        before = git("rev-parse", "HEAD", cwd=job["worktree"]).stdout.strip()
         merged = git("merge", "--no-edit", f"origin/{BASE}", cwd=job["worktree"], check=False)
         if merged.returncode != 0:
             git("merge", "--abort", cwd=job["worktree"], check=False)
@@ -841,9 +843,11 @@ def cmd_merge(arg: str) -> None:
             check=False,
         )
         if gate.returncode != 0:
+            reset = git("reset", "--hard", before, cwd=job["worktree"], check=False)
             return fail(
-                f"The gate failed after syncing with {BASE}. The worktree now contains the "
-                f"merge with {BASE} (not pushed yet). See round-{job['round']}/merge-checks.md.\n\n{gate.stdout.strip()}"
+                f"The gate failed after syncing with {BASE}. The worktree was reset to {before[:7]}"
+                + ("" if reset.returncode == 0 else f" (the reset failed: {(reset.stderr or '').strip()})")
+                + f". See round-{job['round']}/merge-checks.md.\n\n{gate.stdout.strip()}"
             )
         git("push", "origin", job["branch"], cwd=job["worktree"])
         if gh_json("pr", "view", str(job["pr"]), "--json", "isDraft")["isDraft"]:
@@ -853,6 +857,11 @@ def cmd_merge(arg: str) -> None:
         return fail(f"The merge failed:\n\n```\n{e}\n```")
     if has_remote():
         git("push", "origin", "--delete", job["branch"], check=False)
+    # GitHub can report the merge a moment after the command succeeds; give it
+    # a bounded chance instead of leaving the job in `merging` on a race.
+    deadline = time.monotonic() + 30
+    while pr_state(job) != "MERGED" and time.monotonic() < deadline:
+        time.sleep(2)
     apply_transition(sync(job), "merged")
     print(f"{job['id']}: merged PR #{job['pr']}")
 
@@ -1590,29 +1599,30 @@ def cmd_swarm(args) -> None:
         mission_path = Path(rest[0])
         require(mission_path.exists(), f"no mission file {mission_path}")
         text = mission_path.read_text(encoding="utf-8")
-        cid = _next_campaign_id()
-        _campaign_dir(cid).mkdir(parents=True, exist_ok=True)
-        atomic_write(_campaign_dir(cid) / "mission.md", text)
-        campaign = {
-            "schema": 1,
-            "id": cid,
-            "mission": next((line.lstrip("# ").strip() for line in text.splitlines() if line.strip()), cid)[:200],
-            "mission_file": "mission.md",
-            "status": "running",
-            "round": 1,
-            "max_rounds": _positive_int(rounds, "--rounds") if rounds else CAMPAIGN_ROUNDS,
-            "budget_usd": _money(budget, "--budget") if budget else CAMPAIGN_BUDGET,
-            "max_candidates": _positive_int(candidates, "--candidates") if candidates else CAMPAIGN_CANDIDATES,
-            "max_wall_clock_h": _positive_float(hours, "--hours") if hours else CAMPAIGN_HOURS,
-            "spent_usd": 0.0,
-            "lanes": [lane.strip() for lane in (lanes.split(",") if lanes else CAMPAIGN_LANES) if lane.strip()],
-            "base_sha": git("rev-parse", "HEAD", cwd=REPO).stdout.strip(),
-            "candidates": [],
-            "started": now(),
-            "ended": None,
-        }
-        require(campaign["lanes"], "swarm start needs at least one lane")
-        _save_campaign(campaign)
+        with JobLock(ENGINE_LOCK):
+            cid = _next_campaign_id()
+            _campaign_dir(cid).mkdir(parents=True, exist_ok=True)
+            atomic_write(_campaign_dir(cid) / "mission.md", text)
+            campaign = {
+                "schema": 1,
+                "id": cid,
+                "mission": next((line.lstrip("# ").strip() for line in text.splitlines() if line.strip()), cid)[:200],
+                "mission_file": "mission.md",
+                "status": "running",
+                "round": 1,
+                "max_rounds": _positive_int(rounds, "--rounds") if rounds else CAMPAIGN_ROUNDS,
+                "budget_usd": _money(budget, "--budget") if budget else CAMPAIGN_BUDGET,
+                "max_candidates": _positive_int(candidates, "--candidates") if candidates else CAMPAIGN_CANDIDATES,
+                "max_wall_clock_h": _positive_float(hours, "--hours") if hours else CAMPAIGN_HOURS,
+                "spent_usd": 0.0,
+                "lanes": [lane.strip() for lane in (lanes.split(",") if lanes else CAMPAIGN_LANES) if lane.strip()],
+                "base_sha": git("rev-parse", "HEAD", cwd=REPO).stdout.strip(),
+                "candidates": [],
+                "started": now(),
+                "ended": None,
+            }
+            require(campaign["lanes"], "swarm start needs at least one lane")
+            _save_campaign(campaign)
         if not CONFIG.get("cost_tracking"):
             print(
                 "swarm: cost tracking is off, so the dollar budget cannot bind. "
@@ -1749,6 +1759,10 @@ def cmd_doctor() -> None:
         report("git", False, str(e))
     gh_bin = shutil.which("gh")
     report("gh", gh_bin is not None, gh_bin or "not installed (needed for GitHub operations)")
+    if gh_bin:
+        auth = run([*gh_argv(), "auth", "status"], check=False)
+        detail = ((auth.stdout or "") + (auth.stderr or "")).strip().splitlines()
+        report("gh auth", auth.returncode == 0, detail[0] if detail else "no output")
     report("config.json", isinstance(CONFIG, dict), f"{len(CONFIG)} keys from {ENGINE / 'config.json'}")
     try:
         probe = STATE / ".write-probe"
@@ -1775,6 +1789,14 @@ def cmd_doctor() -> None:
         report("board", False, f"{BOARD.root}: {e}")
     report("swarm config", isinstance(CONFIG.get("swarm"), dict),
            f"max_variants {MAX_VARIANTS}, lanes {', '.join(VARIANT_LANES)}")
+    report("dashboard", (ENGINE / "dashboard.html").exists(), str(ENGINE / "dashboard.html"))
+    if os.name == "nt":
+        report("checks.ps1", (ENGINE / "checks.ps1").exists(), str(ENGINE / "checks.ps1"))
+    if SWARM_DIR.exists():
+        try:
+            report("campaigns", True, f"{len(_campaigns())} campaign(s) in {SWARM_DIR}")
+        except Refused as e:
+            report("campaigns", False, str(e))
     if ((CONFIG.get("swarm") or {}).get("sandbox") or {}).get("enabled"):
         report("docker", shutil.which("docker") is not None, "needed by swarm.sandbox")
     if os.name == "nt" and not CONFIG.get("checks_argv") and CONFIG.get("checks_command"):

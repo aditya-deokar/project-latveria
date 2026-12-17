@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from _lib import (  # noqa: E402
     Refused,
+    atomic_write,
     base_ref,
     die,
     git,
@@ -117,7 +118,7 @@ def gate(job_id: str, merge: bool, checks: str | None, as_json: bool, variant: s
     verdict = "PASS" if not problems else "FAIL"
 
     name = "merge-checks" if merge else "checks"
-    (round_path / f"{name}.log").write_text(log, encoding="utf-8")
+    atomic_write(round_path / f"{name}.log", log)
     evidence = {
         "verdict": verdict,
         "commit": commit,
@@ -128,7 +129,7 @@ def gate(job_id: str, merge: bool, checks: str | None, as_json: bool, variant: s
     }
     if variant:
         evidence["variant"] = variant
-    (round_path / f"{name}.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
+    atomic_write(round_path / f"{name}.json", json.dumps(evidence, indent=2) + "\n")
 
     tail = "\n".join(log.rstrip().splitlines()[-TAIL:])
     checks_line = (
@@ -141,13 +142,13 @@ def gate(job_id: str, merge: bool, checks: str | None, as_json: bool, variant: s
         f"Worktree: {'dirty' if dirty else 'clean'}",
         f"Commit {commit[:7]}",
     ] + [f"Problem: {problem}" for problem in problems]
-    (round_path / f"{name}.md").write_text(
+    atomic_write(
+        round_path / f"{name}.md",
         f"GATE: {verdict}\nCOMMIT: {commit}\n\n"
         "## Summary\n" + "\n".join(f"- {s}" for s in summary) + "\n\n"
         "## Protected paths\n"
         + ("\n".join(f"- {p}" for p in protected) if protected else "None changed.")
         + f"\n\n## checks\nExit {code} in {seconds}s. Last {TAIL} lines of {name}.log:\n\n```\n{tail}\n```\n",
-        encoding="utf-8",
     )
 
     if as_json:

@@ -42,15 +42,18 @@ DEFAULT_LOG = Path(__file__).resolve().parent / "human-log.csv"
 
 def first_line(path: Path):
     try:
-        return path.read_text(encoding="utf-8").split("\n", 1)[0].strip()
-    except FileNotFoundError:
+        return path.read_text(encoding="utf-8", errors="replace").split("\n", 1)[0].strip()
+    except OSError:
         return None
 
 
 def section(path: Path, heading: str) -> str:
     if not path.exists():
         return ""
-    text = path.read_text(encoding="utf-8")
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
     match = re.search(rf"^## {re.escape(heading)}\n(.*?)(?=^## |\Z)", text, re.M | re.S)
     return match.group(1).strip() if match else ""
 

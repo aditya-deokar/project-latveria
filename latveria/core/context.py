@@ -24,7 +24,10 @@ class FileContextProvider:
     def _read(self, path: Path, limit: int) -> str:
         if not path.exists():
             return ""
-        return path.read_text(encoding="utf-8")[:limit].strip()
+        try:
+            return path.read_text(encoding="utf-8", errors="replace")[:limit].strip()
+        except OSError:
+            return ""
 
     def context_for(self, job: dict, max_chars: int = 8000) -> str:
         job_id = job["id"]

@@ -103,8 +103,11 @@ def validate_job(job: dict) -> None:
         raise Refused("job.json: intake is not an object")
     if job.get("gate") is not None and not isinstance(job["gate"], str):
         raise Refused("job.json: gate is not a string")
-    if "schema" in job and (not isinstance(job["schema"], int) or isinstance(job["schema"], bool)):
-        raise Refused("job.json: schema is not an integer")
+    if "schema" in job:
+        if not isinstance(job["schema"], int) or isinstance(job["schema"], bool):
+            raise Refused("job.json: schema is not an integer")
+        if job["schema"] != 1:
+            raise Refused(f"job.json: unsupported schema {job['schema']!r} (this engine writes 1)")
     agents = job.get("agents")
     if agents is not None:
         if not isinstance(agents, dict):

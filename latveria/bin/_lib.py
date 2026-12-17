@@ -187,6 +187,11 @@ def state_root(config: dict, create: bool = True) -> Path:
     Order: explicit override -> repo-local `.latveria/jobs` -> `PLUGIN_DATA/jobs`
     fallback when the repo location is not writable (read-only plugin installs).
     With create=False it only resolves the path (read-only commands).
+
+    With create=True it probes writability by writing and deleting
+    `.write-probe` once per process. That is deliberate: a read-only plugin
+    install must fall back to `PLUGIN_DATA` before the first state write, and
+    the probe is the only reliable cross-platform check of that.
     """
     configured = os.environ.get("LATVERIA_STATE_ROOT") or config.get("state_root")
     candidate = Path(configured) if configured else REPO / ".latveria" / "jobs"
@@ -243,8 +248,13 @@ class JobLock:
 
     def __enter__(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.fh = open(self.path, "a+", encoding="utf-8")
-        lock_handle(self.fh, self.timeout)
+        handle = open(self.path, "a+", encoding="utf-8")
+        try:
+            lock_handle(handle, self.timeout)
+        except OSError:
+            handle.close()
+            raise
+        self.fh = handle
         return self
 
     def __exit__(self, *exc):

@@ -16,6 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BIN = ROOT / "latveria" / "bin"
+FAST = os.environ.get("LATVERIA_FAST") == "1"
 CHECKS = (
     "import sys\n"
     "from pathlib import Path\n"
@@ -23,6 +24,7 @@ CHECKS = (
 )
 
 
+@unittest.skipIf(FAST, "LATVERIA_FAST=1")
 class ForgeTestCase(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="latveria-forge-"))

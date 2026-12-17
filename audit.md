@@ -816,3 +816,40 @@ in subprocesses is not counted).
 | LAT-053 | **Partially addressed** | Ruff widened to `E4,E7,E9,F`; mypy added to CI; coverage gate at 88%. `E501` and subprocess coverage remain. |
 | LAT-021, LAT-022 | **Partially addressed** | The plugin resolves state/data roots like the engine and denies board/swarm/campaign state; the hook guards the `PLUGIN_DATA` fallback, normalizes Windows case and expands `~`. Subagent permission inheritance is still unverified. |
 | LAT-045 | **Mostly addressed** | Swarm docs now state what is shipped versus planned; DESIGN, README, REFERENCE and plan status lines were refreshed. |
+
+## 14. P2 remediation (same branch, 2026-12-17)
+
+Third batch. Full suite: **166 tests, OK** (1 Docker test skipped). Ruff,
+mypy, `tsc` and the node tests pass. Implemented where it was safe; the rest is
+recorded with the reason.
+
+| P2 item | Status | What changed |
+| :--- | :--- | :--- |
+| LAT-004 | **Fixed** | `job.py merge` waits up to 30 s for GitHub to report `MERGED` before the transition. |
+| LAT-005 | **Partial** | `gh_json` retries the command and its parse. Mutating `gh` commands are deliberately not retried (a retry could duplicate a comment or label). |
+| LAT-006 | **Fixed** | A post-sync gate failure resets the worktree to the pre-merge commit and says so; a test drives a merge that fails the gate and asserts the reset. |
+| LAT-012 | **Fixed** | Campaign id allocation runs under the engine lock. |
+| LAT-013 | **Fixed** | The gate writes its log, JSON and Markdown atomically (the forge already did). |
+| LAT-014 | **Fixed (leak); accepted (lifetime)** | A failed lock acquisition no longer leaks the handle. Locks are still held per process: releasing them early would let another process interleave with a transition, and the bounded wait makes it safe. |
+| LAT-025 | **Fixed** | Sandbox containers are named, timed out (`swarm.sandbox.timeout_s`) and removed on expiry. The dry-run argv is unchanged. Not runtime-tested here (no Docker). |
+| LAT-026 | **Open** | Benchmark scoring still executes candidate code on the host. A sandbox flag needs a container flow for the hidden tests; recorded for later. |
+| LAT-027 | **Fixed** | The benchmark HTML report escapes every field; a test feeds hostile values. |
+| LAT-033 | **Fixed** | Metrics reads tokens from `usage` events, counts a current `needs-human` stage, and averages rounds over started jobs. |
+| LAT-034 | **Documented** | The two collectors remain (engine metrics vs pilot human-log metrics); `metrics/BASELINE.md` now names each and its output. |
+| LAT-035 | **Partial** | The forge retries when the base side is also mostly invalid. Identical-resubmission refusal and overload detection remain open. |
+| LAT-036 | **Fixed** | Bench records `no tests ran` on a discovery error and validates `--cost` as a finite non-negative number. |
+| LAT-041 | **Fixed** | A Python 3.10 CI leg was added (no 3.11+ syntax is used; ruff targets 3.10). |
+| LAT-042 | **Blocked** | No `agy` in this environment or on the CI runner; Antigravity validation stays manual. |
+| LAT-043 | **Blocked** | `index.ts` cannot load in plain node (`@opencode/plugin`'s schema import needs the host bundler), so the load smoke stays on `agents.ts`. |
+| LAT-044 | **Blocked** | Manifest field validity needs `agy plugin validate`. |
+| LAT-046–LAT-050 | **Fixed** | Done in the P1 batch: engine README/DESIGN trees, plan statuses, swarm docs, REFERENCE and the missing-ADR note. |
+| LAT-054 | **Fixed** | Done in P1: dashboard DOM tests and OpenCode plugin tests. |
+| LAT-055 | **Fixed** | `LATVERIA_FAST=1` skips the slow engine and forge integration tests; documented in `latveria/README.md`. |
+| LAT-056 | **Blocked** | No Docker daemon available. |
+| LAT-057 | **Fixed** | Artifact readers and the context provider tolerate invalid UTF-8; a robustness test covers it. |
+| LAT-058 | **Accepted** | The once-per-process writability probe is deliberate (documented in `state_root`): it is the only reliable cross-platform way to pick the read-only fallback before the first state write. |
+| LAT-059 | **Fixed** | `schema` is checked on load for jobs and campaigns; an unsupported version is refused. A migration policy is still just a documented convention. |
+| LAT-060 | **Fixed** | Backup/restore runbook added to `latveria/README.md`. |
+| LAT-061 | **Fixed** | `doctor` now checks `gh auth`, the dashboard, `checks.ps1` on Windows and campaign readability. |
+| LAT-062 | **Partial** | The Command Board shows campaigns (escaped, tested). The Royal Archives board is still CLI-only. |
+| LAT-063 | **Info** | No action; files-only observability is appropriate for a local plugin. |

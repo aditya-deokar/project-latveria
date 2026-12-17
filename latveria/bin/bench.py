@@ -153,7 +153,7 @@ def cmd_score(task_id: str, target: Path, label: str, cost: float, record) -> in
     row = {
         "ts": now(), "task": task_id, "label": label, "ok": res.returncode == 0,
         "tests": int(ran.group(1)) if ran else 0,
-        "failure": failed.group(1) if failed else None,
+        "failure": failed.group(1) if failed else ("no tests ran" if res.returncode and not ran else None),
         "seconds": seconds, "cost_usd": round(cost, 6),
     }
     if record:
@@ -227,7 +227,7 @@ def _html(summary: dict, rows: list) -> str:
         f'<tr class="{ "ok" if r.get("ok") else "bad" }"><td>{html.escape(str(r.get("task", "")))}</td>'
         f'<td>{html.escape(str(r.get("label", "")))}</td>'
         f'<td>{"PASS" if r.get("ok") else "FAIL"}</td>'
-        f'<td>{r.get("tests", 0)}</td><td>{r.get("seconds", 0)}s</td>'
+        f'<td>{html.escape(str(r.get("tests", 0)))}</td><td>{html.escape(str(r.get("seconds", 0)))}s</td>'
         f'<td>${float(r.get("cost_usd") or 0):.2f}</td>'
         f'<td>{html.escape(str(r.get("failure") or ""))}</td></tr>'
         for r in rows
@@ -323,6 +323,7 @@ def main(argv) -> None:
             else:
                 record = Path(value)
         require(len(rest) == 2, "score takes a task and a directory")
+        require(math.isfinite(cost) and cost >= 0, "--cost must be a non-negative number")
         sys.exit(cmd_score(rest[0], Path(rest[1]), label, cost, record))
     elif action == "report":
         out = None

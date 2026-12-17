@@ -15,6 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]  # repo root
 BIN = ROOT / "latveria" / "bin"
+FAST = os.environ.get("LATVERIA_FAST") == "1"
 
 
 def run_git(repo, *args):
@@ -23,6 +24,7 @@ def run_git(repo, *args):
     )
 
 
+@unittest.skipIf(FAST, "LATVERIA_FAST=1")
 class EngineTestCase(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="latveria-test-"))
@@ -1018,14 +1020,49 @@ class EngineTestCase(unittest.TestCase):
         self.assertIn("issue edit 1 --add-label latveria:needs-info", calls)
 
     def test_full_pipeline_with_fake_gh_and_a_remote(self):
+        self.origin_repo()
+        env, log = self.fake_gh()
+        jid = "001-fake-issue"
+
+        self.drive_to_approve(env, jid)
+        self.job_dir(jid).joinpath("decision.md").write_text("APPROVE\n\n## Summary\n- ok\n", encoding="utf-8")
+        res = self.run_in(env, "merge", "1")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.job(jid)["stage"], "merged")
+        calls = log.read_text(encoding="utf-8")
+        self.assertIn("pr list --head", calls)
+        self.assertIn("pr merge 5 --merge", calls)
+
+    def test_failed_post_sync_gate_resets_the_worktree(self):
+        self.origin_repo()
+        env, _ = self.fake_gh()
+        jid = "001-fake-issue"
+        job = self.drive_to_approve(env, jid)
+        worktree = Path(job["worktree"])
+        before = run_git(worktree, "rev-parse", "HEAD").stdout.strip()
+
+        (self.repo / "latveria" / "checks.py").write_text("import sys\nsys.exit(1)\n", encoding="utf-8")
+        run_git(self.repo, "add", "latveria/checks.py")
+        run_git(self.repo, "commit", "-m", "break the checks")
+        run_git(self.repo, "push", "origin", "main")
+        self.job_dir(jid).joinpath("decision.md").write_text("APPROVE\n\n## Summary\n- ok\n", encoding="utf-8")
+
+        res = self.run_in(env, "merge", "1")
+        self.assertEqual(res.returncode, 0, res.stderr)  # fail() parks the job, it does not exit nonzero
+        self.assertEqual(self.job(jid)["stage"], "needs-human")
+        self.assertEqual(run_git(worktree, "rev-parse", "HEAD").stdout.strip(), before)
+        self.assertEqual(run_git(worktree, "status", "--porcelain").stdout.strip(), "")
+
+    def origin_repo(self):
         origin = self.tmp / "origin.git"
         run_git(self.tmp, "init", "--bare", str(origin))
         run_git(self.repo, "remote", "add", "origin", str(origin))
         run_git(self.repo, "push", "-u", "origin", "main")
-        env, log = self.fake_gh()
+        return origin
 
+    def drive_to_approve(self, env, jid):
+        """Run a job with the fake gh and a bare origin up to the approval stage."""
         self.assertEqual(self.run_in(env, "create", "1").returncode, 0)
-        jid = "001-fake-issue"
         self.write_intake(job_id=jid)
         self.assertEqual(self.run_in(env, "sync", "1").returncode, 0)
         self.assertEqual(
@@ -1044,7 +1081,6 @@ class EngineTestCase(unittest.TestCase):
         self.job_dir(jid).joinpath("build.md").write_text(
             "STATUS: READY\n\n## Summary\n- built\n", encoding="utf-8"
         )
-
         self.assertEqual(self.run_in(env, "advance", "1", "gate").returncode, 0)
         self.assertEqual(self.job(jid)["pr"], 5)
         self.assertEqual(self.gate("1").returncode, 0)
@@ -1054,13 +1090,7 @@ class EngineTestCase(unittest.TestCase):
         )
         self.assertEqual(self.run_in(env, "sync", "1").returncode, 0)
         self.assertEqual(self.run_in(env, "advance", "1", "approve").returncode, 0)
-        self.job_dir(jid).joinpath("decision.md").write_text("APPROVE\n\n## Summary\n- ok\n", encoding="utf-8")
-        res = self.run_in(env, "merge", "1")
-        self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertEqual(self.job(jid)["stage"], "merged")
-        calls = log.read_text(encoding="utf-8")
-        self.assertIn("pr list --head", calls)
-        self.assertIn("pr merge 5 --merge", calls)
+        return self.job(jid)
 
     def test_two_feedbacks_make_one_round(self):
         self.engine("create", "1")

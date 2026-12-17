@@ -71,6 +71,17 @@ jobs:
           node --input-type=module -e
           "import('./agents.ts').then((m) => console.log('agents:', Object.keys(m).join(',')))"
 
+  checks-py310:
+    name: checks (ubuntu, Python 3.10)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Checks (POSIX)
+        run: bash latveria/checks.sh
+
   dry-run:
     name: Engine dry run
     runs-on: ubuntu-latest

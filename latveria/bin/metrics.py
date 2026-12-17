@@ -161,9 +161,21 @@ def _stage_seconds(job: dict, events: list) -> dict:
 
 def _escalations(job: dict, events: list) -> int:
     count = sum(1 for e in events if e.get("kind") == "transition" and e.get("to") == "needs-human")
-    if not events and job.get("stage") == "needs-human":
-        return 1
+    if job.get("stage") == "needs-human":
+        return max(count, 1)
     return count
+
+
+def _usage(events: list):
+    """Tokens and cost recorded by `job.py cost`, or None when no turn was recorded."""
+    rows = [e for e in events if e.get("kind") == "usage"]
+    if not rows:
+        return None
+    return {
+        "in": sum(int(e.get("tokens_in") or 0) for e in rows),
+        "out": sum(int(e.get("tokens_out") or 0) for e in rows),
+        "usd": round(sum(float(e.get("usd") or 0) for e in rows), 6),
+    }
 
 
 def _outcome(job: dict) -> str:
@@ -206,7 +218,7 @@ def job_metrics(job_dir: Path) -> dict:
         "review_changes": sum(1 for _, _, verdict in reviews if verdict == "CHANGES"),
         "escalations": _escalations(job, events),
         "cost_usd": round(float(job.get("cost_usd") or 0), 4),
-        "tokens": job.get("tokens"),
+        "tokens": _usage(events),
         "wall_seconds": wall,
         "stage_seconds": _stage_seconds(job, events),
         "events": len(events),
@@ -235,7 +247,10 @@ def aggregate(rows: list) -> dict:
         "rework": _ratio(sum(1 for r in rows if r["round"] > 1), sum(1 for r in rows if r["round"] >= 1)),
         "escalation_rate": _ratio(sum(1 for r in rows if r["escalations"]), len(rows)),
         "autonomous_completion": _ratio(sum(1 for r in merged if not r["escalations"]), len(merged)),
-        "mean_rounds": round(statistics.mean([r["round"] for r in rows]), 2) if rows else None,
+        "mean_rounds": (
+            round(statistics.mean([r["round"] for r in rows if r["round"] > 0]), 2)
+            if any(r["round"] > 0 for r in rows) else None
+        ),
         "median_wall_seconds": round(statistics.median(walls)) if walls else None,
         "total_cost_usd": round(sum(r["cost_usd"] for r in rows), 2),
     }

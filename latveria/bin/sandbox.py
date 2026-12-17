@@ -25,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -114,7 +115,14 @@ def main(argv) -> int:
             die("sandbox", "docker is not installed")
         # Only the names in argv (-e NAME) reach the container; the host env
         # is inherited by the docker CLI, not by the container.
-        return subprocess.run(argv, env={**os.environ}).returncode
+        name = f"latveria-sandbox-{os.getpid()}-{int(time.time())}"
+        argv = [argv[0], argv[1], "--name", name, *argv[2:]]
+        timeout = float(((CONFIG.get("swarm") or {}).get("sandbox") or {}).get("timeout_s") or 3600)
+        try:
+            return subprocess.run(argv, env={**os.environ}, timeout=timeout).returncode
+        except subprocess.TimeoutExpired:
+            subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+            die("sandbox", f"the container exceeded {timeout:.0f}s and was removed")
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 

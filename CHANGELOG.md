@@ -11,6 +11,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 - `metrics.py --calibrate [--runs N]`: repeated runs of the repository checks on one unchanged tree, reporting pass-rate spread and seconds statistics, so `forge.noise_pass_rate` is measured instead of guessed. Measured on 2026-12-17: 3/3 pass, spread 0.0 (recorded in `metrics/BASELINE.md`).
 - Threat model (`docs/THREAT-MODEL.md`), node-based tests for the OpenCode plugin and the Command Board, and a full PR-lifecycle engine test against a bare remote with the fake `gh`.
+- `LATVERIA_FAST=1` skips the slow integration tests; a Python 3.10 CI leg; a backup/restore runbook; campaign cards in the Command Board; `doctor` checks for `gh auth`, the dashboard, `checks.ps1` and campaigns.
 
 ### Changed
 
@@ -32,6 +33,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   - The pilot collector tolerates corrupt job records, orders rounds numerically, derives escalation from the event log, honors the state root and escapes table cells.
   - The variant lifecycle keeps ids unique across rounds, starts in later rounds, rolls back a partial start, promotes within the winner's round, and cleanup removes forge worktrees.
   - The hook guards the `PLUGIN_DATA` fallback, normalizes Windows path case and expands `~`.
+- Audit P2 (2026-12-17):
+  - `job.py merge` waits for GitHub's merged state and resets the worktree when the post-sync gate fails (tested).
+  - Campaign ids are allocated under the engine lock; the gate writes evidence atomically; sandbox containers are named, timed out and removed.
+  - Job and campaign `schema` versions are validated; metrics reads tokens from usage events; the benchmark report escapes every field and validates cost.
+  - Artifact readers tolerate invalid UTF-8, and the pilot collector does too.
+  - The forge retries when the base side is also mostly invalid.
 
 ## [0.2.0] - 2026-12-11
 

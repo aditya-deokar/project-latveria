@@ -237,6 +237,8 @@ def decide(base, cand, lines_base, lines_cand):
         return "RETRY", "the check itself broke: no valid runs on one side; nothing was compared"
     if cand["attempts"] < max(1, cand["requested"] // 2):
         return "RETRY", f"the check itself broke ({cand['invalid']} of {cand['requested']} runs invalid); nothing was compared"
+    if base["attempts"] < max(1, base["requested"] // 2):
+        return "RETRY", f"the base check itself broke ({base['invalid']} of {base['requested']} runs invalid); nothing was compared"
     pm, pc = base["pass_rate"], cand["pass_rate"]
     margin = max(MIN_PASS_DELTA, float(NOISE or 0))
     if pc >= pm + margin:

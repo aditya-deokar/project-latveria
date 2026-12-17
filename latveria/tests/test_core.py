@@ -64,6 +64,7 @@ class StateMachineTest(unittest.TestCase):
             {"gate": 1},
             {"round": -1},
             {"schema": True},
+            {"schema": 2},
         ):
             with self.assertRaises(Refused, msg=str(broken)):
                 state.validate_job(dict(job, **broken))
@@ -246,6 +247,7 @@ class CampaignTest(unittest.TestCase):
     def test_validation_rejects_junk(self):
         validate_campaign(self.VALID)
         for value in (None, [], {}, dict(self.VALID, status="limbo"),
+                      dict(self.VALID, schema=2),
                       dict(self.VALID, candidates=[{"id": "x"}])):
             with self.assertRaises(Refused):
                 validate_campaign(value)

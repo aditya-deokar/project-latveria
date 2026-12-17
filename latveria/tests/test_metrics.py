@@ -165,12 +165,17 @@ class MetricsTestCase(unittest.TestCase):
 
     def test_json_per_job(self):
         self.seed()
+        events = self.state / "001-alpha" / "events.jsonl"
+        with events.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"kind": "usage", "model": "m", "tokens_in": 10,
+                                     "tokens_out": 5, "usd": 0.1}) + "\n")
         job = next(j for j in self.run_json()["jobs"] if j["job"] == "001-alpha")
         self.assertEqual(job["gate_first"], "FAIL")
         self.assertEqual((job["gates_passed"], job["gates_total"]), (1, 2))
         self.assertEqual((job["review_changes"], job["reviews"]), (1, 2))
         self.assertEqual(job["escalations"], 1)
         self.assertEqual(job["cost_usd"], 1.5)
+        self.assertEqual(job["tokens"], {"in": 10, "out": 5, "usd": 0.1})
         self.assertEqual(job["round"], 2)
         self.assertEqual(job["wall_seconds"], 7200)
         self.assertIn("build", job["stage_seconds"])

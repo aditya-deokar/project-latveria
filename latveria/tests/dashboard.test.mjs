@@ -100,3 +100,28 @@ test("the status line is text, never html", () => {
   assert.equal(status.innerHTML, "")
   assert.equal(status.children[1].text, "<img src=x onerror=alert(1)>")
 })
+
+test("the data root is derived from the jobs root", () => {
+  const { dataDir } = load()
+  assert.equal(dataDir("jobs/"), "")
+  assert.equal(dataDir("/repo/.latveria/jobs/"), "/repo/.latveria/")
+  assert.equal(dataDir("C:/state/"), "C:/state/")
+})
+
+test("campaign cards escape their fields", () => {
+  const context = load()
+  const out = context.campaignCard({
+    id: "<img>",
+    mission: "<script>x</script>",
+    status: "running",
+    round: 1,
+    max_rounds: 20,
+    candidates: [],
+    max_candidates: 20,
+    spent_usd: 0,
+    budget_usd: 25,
+  })
+  assert.ok(!out.includes("<img>"), out)
+  assert.ok(!out.includes("<script>"), out)
+  assert.ok(out.includes("&lt;img&gt;"), out)
+})

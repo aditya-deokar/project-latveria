@@ -39,6 +39,24 @@ Design contract: `DESIGN.md` §4–§5. Plan: `plan/phase-05-runtime-dashboard.m
 Worktrees live at `<repo>/.worktrees/<job-id>`; branches are
 `latveria/<job-id>`. Both are gitignored.
 
+## Backup and restore
+
+Runtime state lives under `.latveria/` (jobs, board, campaigns); worktrees live
+under `.worktrees/`. Back up the state before upgrades or before deleting
+anything:
+
+```bash
+tar -czf latveria-state-$(date +%F).tgz .latveria       # POSIX
+```
+
+```powershell
+Compress-Archive .latveria latveria-state.zip            # Windows
+```
+
+Restore by extracting the archive in the repository root. `job.py cleanup`
+removes only finished jobs' worktrees and branches; it never deletes job
+folders, the board or campaign records.
+
 ## Commands
 
 The full list is in `docs/REFERENCE.md` and `job.py --help`. The core ones:
@@ -134,5 +152,6 @@ verdicts are read from their first lines).
 python -m unittest discover -s latveria/tests -p "test_*.py"
 ```
 
+Set `LATVERIA_FAST=1` to skip the slow engine and forge integration tests.
 Every test builds a throwaway git repository and runs the real scripts against
 it via `LATVERIA_REPO`, so the developer's repo is never touched.
