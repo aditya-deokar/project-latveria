@@ -1,0 +1,38 @@
+﻿# latveria_status calls job.py status; this is the engine output on the demo state
+# state root: C:\Users\adity\AppData\Local\Temp\opencode\latveria-ux-demo\jobs
+
+001-merged-brief: merged round 1 gate PASS reviews code:PASS agent - [velora]
+002-editor-focus-safe-panels: intake round 0 gate - reviews - agent - [velora]
+003-live-build: build round 1 gate - reviews - agent latveria-builder:ses_demo003
+
+# --json (first job)
+{
+    "id":  "001-merged-brief",
+    "issue":  101,
+    "title":  "Add a focus ring to the toolbar",
+    "stage":  "merged",
+    "round":  1,
+    "round_limit":  3,
+    "pr":  7,
+    "repo":  "C:\\Users\\adity\\Documents\\broll-maker\\velora",
+    "local":  false,
+    "risk":  "low",
+    "surfaces":  [
+                     "ui"
+                 ],
+    "agents":  {
+                   "reviewers":  {
+                                     "code":  "flash"
+                                 }
+               },
+    "gate":  "PASS",
+    "reviews":  {
+                    "code":  "PASS"
+                },
+    "cost_usd":  0.42,
+    "started":  "2026-12-17T04:48:28Z",
+    "ended":  "2026-12-17T05:48:28Z",
+    "stage_since":  "2026-12-17T05:48:28Z",
+    "elapsed":  "1h00m",
+    "surface":  "cli"
+}

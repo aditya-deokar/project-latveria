@@ -91,6 +91,50 @@ Optional model-tier mapping: `.opencode/latveria-models.json`
 3. Run `/latveria run` (drain the queue) or `/latveria run <n>` (one issue).
 4. Merge the PR to approve, or give feedback / reject from the same command.
 
+### Local mode (no GitHub)
+
+The same engine runs without GitHub: useful for a new project, an offline
+machine, or trying Latveria before installing the plugin.
+
+```bash
+python latveria/bin/job.py init          # copy the engine in, write config/excludes, run doctor
+python latveria/bin/job.py create --local brief.md
+python latveria/bin/job.py next 001-my-brief   # the exact agent, header and command
+python latveria/bin/job.py dashboard     # serve the board and state on localhost
+```
+
+`brief.md` is plain Markdown: the first `# Title` heading is the title and the
+rest is the body (or pass `--title` / `--body`). A local job never calls `gh`.
+At approval, `job.py merge <id>` merges its branch into the base branch in the
+main checkout; the branch and worktree stay unless you pass `--prune`.
+
+## Common confusions
+
+- **The state root is not where I expect.** `LATVERIA_STATE_ROOT` (or
+  `state_root` in `config.json`) wins over `<repo>/.latveria/jobs`. An inherited
+  value can put another project's jobs on your board; jobs record their repo,
+  `summary`/`status`/the board separate them, and `doctor` says when the root is
+  an env override.
+- **Dry-run fixture vs local job.** `LATVERIA_DRY_ISSUE_FILE` is the legacy way
+  to feed a fake `gh issue view` JSON into `--dry-run`. To work from a brief
+  without GitHub, use `create --local`; it needs no fixture.
+- **A fresh worktree cannot run the checks.** Worktrees do not share
+  `node_modules` or other installed dependencies. Set `worktree_setup_argv`
+  (for example `["npm", "ci"]`) and optionally `worktree_setup_timeout_s`; it
+  runs right after the worktree is created. A failed setup is reported but
+  does not block the job.
+- **The board is empty or every request 404s.** The board fetches files over
+  HTTP: serve the directory and pass `?jobs=/jobs/&data=/data/`, or just run
+  `job.py dashboard`. Opening `dashboard.html` from disk does not work.
+- **Subagent sessions are missing from `opencode session list`.** Child
+  sessions are hidden from the CLI; `opencode api GET /api/session` lists them
+  with `parentID`, and the desktop UI shows them.
+- **Local, dry-run, real.** Local: no GitHub at all, real git and checks, local
+  merge. `--dry-run`: the GitHub flow simulated (no writes or merges) on real
+  worktrees. Real: the full GitHub flow.
+- **Jobs from another project on my board.** A shared state root: filter by
+  repo on the board, or set `LATVERIA_STATE_ROOT` per project.
+
 ## Development
 
 ```bash

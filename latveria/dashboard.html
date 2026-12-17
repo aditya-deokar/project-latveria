@@ -487,6 +487,14 @@ function sessionChip(job) {
   return `<button class="session" data-copy="${esc(id)}" title="Copy session id">${esc(id)}</button>`
 }
 
+// The timestamp the displayed age counts from, for the tooltip.
+function sinceOf(job) {
+  const agent = agentOf(job)
+  if (agent) return agent.started || job.stage_since || job.started
+  if (isDone(job)) return job.ended || job.stage_since || job.started
+  return job.stage_since || job.started
+}
+
 function counts(list) {
   return {
     running: list.filter((j) => agentOf(j)).length,
@@ -568,7 +576,7 @@ function card(job, rounds, reason, now = Date.now(), showRepo = false) {
   const meta = [
     risk ? `<span class="risk-${esc(risk)}">${esc(risk)}</span>` : '',
     `<span>$${Number(job.cost_usd || 0).toFixed(2)}</span>`,
-    `<span class="time ${act.state}">${act.label} ${duration(act.min)}</span>`,
+    `<span class="time ${act.state}" title="${esc(`${act.label} since ${sinceOf(job)}`)}">${act.label} ${duration(act.min)}</span>`,
   ].join('')
   const liveness = running
     ? `<div class="agent on">${esc(agent.name || job.stage)} running · ${duration(act.min)} ${sessionChip(job)}</div>`

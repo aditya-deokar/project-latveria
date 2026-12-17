@@ -198,6 +198,12 @@ test("elapsed says active, idle or done", () => {
   assert.equal(context.elapsed(done, NOW), "done 1h00m")
 })
 
+test("the time label keeps the absolute timestamp in its title", () => {
+  const job = jobLike({ stage_since: "2026-12-17T11:36:00Z" })
+  const out = load().card(job, [], "", NOW)
+  assert.ok(out.includes('title="idle since 2026-12-17T11:36:00Z"'), out)
+})
+
 test("the footer counts only live agents", () => {
   const idle = jobLike()
   const live = jobLike({

@@ -95,4 +95,4 @@ Supporting references:
 | 08 Pilot & metrics | ✅ Complete (5/5 merged, baseline recorded) |
 | 09 Adapter architecture | ✅ Complete (strict validation passes) |
 | 10 Release & distribution | ◐ v0.2.0 published on npm; v0.3.0 prepared on `audit-2026-12-17` (publish pending); v1.0/Marketplace submission pending |
-| 11 UX & reliability | ◐ Phases 0–3 complete (evidence, liveness, init/local mode, orchestration ergonomics); Phase 4 pending |
+| 11 UX & reliability | ◐ Phases 0–5 complete (all report items addressed); final PR/release pending |

@@ -2,7 +2,7 @@
 
 **Milestone:** post-0.3.0 hardening · **Effort:** L · **Depends on:** PR #4 (`0.3.0`) merged · **Serves:** the 2026-12-17 real-job report from `broll-maker/velora` (14 items)
 
-**Status:** ◐ Phases 0–3 complete (evidence, truthful liveness, init/local mode, orchestration ergonomics; 2026-12-17); Phase 4 next
+**Status:** ◐ Phases 0–5 complete (all 14 report items addressed; final PR and release next)
 
 **Branch:** `ux-reliability-2026-12-17` · **Release:** `0.4.0`
 
@@ -407,31 +407,42 @@ before any fix lands, so the final PR can show the difference.
 
 ### Workstreams
 
-- [ ] **W1 — README quickstart (`latveria/README.md` and the root README).**
+- [x] **W1 — README quickstart (`latveria/README.md` and the root README).**
   - Quickstart: `init` → `create --local brief.md` → `next` → `dashboard`.
   - "Common confusions": state root and `LATVERIA_STATE_ROOT`; the legacy
     dry-run fixture versus local jobs; worktree dependencies and
     `worktree_setup_argv`; the dashboard URL and query parameters; child
     sessions (OC-01); local versus dry-run versus real GitHub jobs; foreign jobs
     in a shared state root.
-- [ ] **W2 — Reference and changelog.**
+- [x] **W2 — Reference and changelog.**
   - `docs/REFERENCE.md`: new commands (`init`, `next`, `dashboard`,
     `agent-start`, `agent-done`, `create --local`, `merge --prune`) and config
     keys (`worktree_setup_argv`, `worktree_setup_timeout_s`).
   - `CHANGELOG.md`: one `0.4.0` entry per phase; no version bump until the
     final PR (Phase 6).
-- [ ] **W3 — Idle versus active time (UX-13).**
-  - Finish the elapsed presentation from Phase 1: `active 12m` while an agent
-    is live, `idle 24m` otherwise, `done 3h05m` for terminal jobs; keep a
-  relative title with the absolute timestamp.
-  - Dashboard tests for the three cases with a fixed clock.
+- [x] **W3 — Idle versus active time (UX-13).**
+  - The elapsed presentation from Phase 1: `active 12m` while an agent is live,
+    `idle 24m` otherwise, `done 3h05m` for terminal jobs; the time label's title
+    carries the absolute timestamp it counts from.
+  - Dashboard tests for the three cases with a fixed clock, plus the title.
 
 ### Exit criteria
 
-- [ ] A new user can go from clone to a rendered board using only the README.
-- [ ] Every new command and key is in `REFERENCE.md`.
-- [ ] The board never says "24m" without saying whether it was active or idle.
-- [ ] Evidence: `after/12-readme-quickstart.png` (rendered), `after/13-idle-active.png`.
+- [x] A new user can go from clone to a rendered board using only the README.
+- [x] Every new command and key is in `REFERENCE.md`.
+- [x] The board never says "24m" without saying whether it was active or idle.
+- [x] Evidence: the README/CHANGELOG/REFERENCE changes, `after/01` and
+  `after/03` (idle vs active on the board), and the 20 dashboard tests
+  (including the absolute-timestamp title).
+
+### Execution evidence (2026-12-17)
+
+- `node --test latveria/tests/dashboard.test.mjs` → 20 pass.
+- Full suite: `python -m unittest discover -s latveria/tests -p "test_*.py"` →
+  **Ran 194 tests, OK (skipped=1)** (the Docker sandbox test).
+- No Markdown renderer is installed here, so the README evidence is the file
+  itself; every command it documents is proven by an earlier capture
+  (`08-init.log`, `11-local-job.log`, `14-next.log`, `15-dashboard-command`).
 
 ---
 
@@ -442,27 +453,41 @@ and verifies the workaround.
 
 ### Workstreams
 
-- [ ] **W1 — Document the workaround** in "Common confusions": child sessions
+- [x] **W1 — Document the workaround** in "Common confusions": child sessions
   (subagents) are hidden from `opencode session list`; use
   `opencode api GET /api/session` and filter by `parentID`, or the desktop UI.
-- [ ] **W2 — Capture the OpenCode surface evidence** (real session, no mockup):
-  - `opencode/01-tools.png` — the Latveria tools (`latveria_job`,
-    `latveria_gate`, `latveria_route`, `latveria_status`);
-  - `opencode/02-agents.png` — the Doombot roster;
-  - `opencode/03-status.png` — `latveria_status` output on a demo job;
-  - `opencode/04-child-sessions.png` — the `api /api/session` view with
-    `parentID`, proving the workaround.
-  If the surface cannot be screenshotted (no web/desktop view available), save
-  the raw terminal/API transcripts as text evidence and say so in the PR.
-- [ ] **W3 — Upstream issue draft** at
+- [x] **W2 — Capture the OpenCode surface evidence** (real session, no mockup):
+  - `opencode/01-tools.txt` — the loaded plugin and the registered Latveria
+    tools (`latveria_job`, `latveria_gate`, `latveria_route`,
+    `latveria_status`). This OpenCode build has no tool-listing endpoint
+    (`/api/tool`, `/api/tools`, `/api/session/<id>/tools` → 404), so the names
+    come from the plugin source while the plugin list is runtime output.
+  - `opencode/02-agents.txt` — the Doombot roster from the running server
+    (`opencode api GET /api/agent`, filtered: 8 of 15 agents);
+  - `opencode/03-status.txt` — the engine status output `latveria_status`
+    wraps, on the demo state;
+  - `opencode/04-child-sessions.txt` — `opencode session list` versus
+    `opencode api GET /api/session`, proving the workaround.
+  No screenshot of the OpenCode chrome is possible from this session (it
+  exposes no web/desktop view), so these are the raw transcripts the plan
+  allows.
+- [x] **W3 — Upstream issue draft** at
   `plan/evidence/ux-reliability-2026-12-17/opencode/upstream-issue.md`
   (title, reproduction, expected `--children`/parent filter). Filing it is the
-  owner's call.
+  owner's call; it is not filed.
 
 ### Exit criteria
 
-- [ ] The limitation and the workaround are documented in the README.
-- [ ] The OpenCode evidence exists (screenshots or explained text captures).
+- [x] The limitation and the workaround are documented in the README.
+- [x] The OpenCode evidence exists (text captures, explained above).
+
+### Execution evidence (2026-12-17)
+
+- `opencode plugin list` → the Latveria plugin is loaded from this repo.
+- `opencode api GET /api/agent` → 8 Latveria subagents among 15 agents.
+- `opencode session list` → 21 sessions, none with a parent;
+  `opencode api GET /api/session` → 50 sessions, 37 with `parentID`.
+- No screenshots: the OpenCode surface has no page this session can capture.
 
 ---
 

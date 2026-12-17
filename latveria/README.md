@@ -27,6 +27,36 @@ latveria/
 
 Design contract: `DESIGN.md` §4–§5. Plan: `plan/phase-05-runtime-dashboard.md`.
 
+## Local quickstart
+
+From a project root (the engine may live elsewhere; `LATVERIA_ENGINE` points at
+it):
+
+```bash
+python latveria/bin/job.py init
+python latveria/bin/job.py create --local brief.md
+python latveria/bin/job.py next 001-my-brief
+python latveria/bin/job.py dashboard
+```
+
+`init` is idempotent and never overwrites an existing `config.json`.
+`create --local` needs no GitHub issue or fixture. `dashboard` serves the board
+and the state/data roots on a free localhost port.
+
+## Common confusions
+
+- `LATVERIA_STATE_ROOT` wins over `<repo>/.latveria/jobs`; `doctor` says when it
+  is an override, and jobs from another repo are separated by their recorded
+  `repo`.
+- `LATVERIA_DRY_ISSUE_FILE` is the legacy dry-run fixture; use
+  `create --local` for a real brief.
+- Worktrees are separate checkouts: set `worktree_setup_argv` to link or
+  install dependencies (a failure is reported, not blocking).
+- The board needs HTTP (`job.py dashboard`, or `?jobs=/jobs/&data=/data/`);
+  opening it as `file://` fails.
+- Child OpenCode sessions are hidden from `opencode session list`; use
+  `opencode api GET /api/session`.
+
 ## State location (ADR-0002)
 
 `state_root()` resolves, in order:
