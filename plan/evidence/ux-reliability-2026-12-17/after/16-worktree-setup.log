@@ -1,0 +1,8 @@
+test_worktree_setup_runs_and_the_gate_sees_it (latveria.tests.test_engine.EngineTestCase.test_worktree_setup_runs_and_the_gate_sees_it) ... ok
+test_worktree_setup_failure_does_not_block (latveria.tests.test_engine.EngineTestCase.test_worktree_setup_failure_does_not_block) ... ok
+test_worktree_setup_timeout_kills_the_process (latveria.tests.test_engine.EngineTestCase.test_worktree_setup_timeout_kills_the_process) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 21.851s
+
+OK

@@ -1,0 +1,23 @@
+# Local job: create --local, then the end-to-end local merge tests
+# repo: C:\Users\adity\AppData\Local\Temp\opencode\phase2-demo
+# gh: a failing shim is first on PATH; called.txt must stay absent
+
+## job.py create --local brief.md
+001-local-demo-brief
+
+## job.json
+id: 001-local-demo-brief
+local: True
+issue: 0
+repo: C:\Users\adity\AppData\Local\Temp\opencode\phase2-demo
+stage: intake
+gh shim called: False
+
+## end-to-end tests (real git repo, fake gh that logs calls)
+test_local_job_runs_and_merges_without_github (latveria.tests.test_engine.EngineTestCase.test_local_job_runs_and_merges_without_github) ... ok
+test_local_merge_prune_removes_the_branch (latveria.tests.test_engine.EngineTestCase.test_local_merge_prune_removes_the_branch) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 10.589s
+
+OK

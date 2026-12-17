@@ -1,0 +1,16 @@
+# Engine drift after editing a copied runtime file
+# repo: C:\Users\adity\AppData\Local\Temp\opencode\phase2-demo
+
+## doctor (warn, exit 0)
+warn engine: 1 file(s) differ from C:\Users\adity\Documents\Project Latveria\latveria: core/state.py (run job.py init --sync)
+
+## doctor --strict (exit 1)
+job: doctor found 1 problem(s)
+FAIL engine: 1 file(s) differ from C:\Users\adity\Documents\Project Latveria\latveria: core/state.py (run job.py init --sync)
+
+## init --sync
+copy 32 engine file(s) from C:\Users\adity\Documents\Project Latveria\latveria to C:\Users\adity\AppData\Local\Temp\opencode\phase2-demo\latveria
+recorded engine source C:\Users\adity\Documents\Project Latveria\latveria in C:\Users\adity\AppData\Local\Temp\opencode\phase2-demo\.latveria\engine.json
+
+## doctor after sync (exit 0)
+ok   engine: 32 files match C:\Users\adity\Documents\Project Latveria\latveria

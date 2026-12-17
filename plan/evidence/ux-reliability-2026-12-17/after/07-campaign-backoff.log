@@ -1,0 +1,7 @@
+# Campaign polling after the Phase 1 backoff (2026-12-17)
+# board: http://127.0.0.1:8791/dashboard.html?jobs=/jobs/  (no swarm directory exists)
+# before: GET /swarm/ every 2s (see before/04-404-spam.log)
+# after:  3 requests while the board polled /jobs/ 64 times (one per ~60s)
+::ffff:127.0.0.1 - - [17/Dec/2026 12:44:44] "GET /swarm/ HTTP/1.1" 404 -
+::ffff:127.0.0.1 - - [17/Dec/2026 12:45:43] "GET /swarm/ HTTP/1.1" 404 -
+::ffff:127.0.0.1 - - [17/Dec/2026 12:46:43] "GET /swarm/ HTTP/1.1" 404 -

@@ -113,6 +113,21 @@
   .meta .risk-high { color: var(--human); }
   .meta .risk-medium { color: var(--changes); }
   .meta .risk-low { color: var(--pass); }
+  .meta .time.active { color: var(--active); }
+  .meta .time.idle, .meta .time.asked, .meta .time.waiting { color: var(--changes); }
+  .meta .time.done { color: var(--faint); }
+  .agent {
+    display: flex; align-items: center; gap: 6px; margin-top: 8px;
+    font-family: var(--mono); font-size: 10.5px; color: var(--faint);
+  }
+  .agent.on { color: var(--active); }
+  .agent.stale { color: var(--changes); }
+  .agent .session {
+    border: 1px solid var(--line); border-radius: 999px; padding: 0 7px;
+    background: transparent; color: inherit; font: inherit; cursor: copy;
+    max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .agent .session:hover { border-color: var(--gold); color: var(--gold); }
   .rounds { margin-top: 10px; display: grid; gap: 5px; }
   .round { display: flex; align-items: center; gap: 4px; }
   .round .r { font-family: var(--mono); font-size: 10px; color: var(--faint); width: 20px; }
@@ -225,6 +240,22 @@
   }
   footer .gold { color: var(--gold); }
 
+  .repos {
+    display: flex; gap: 8px; flex-wrap: wrap; padding: 0 32px; margin-top: 12px;
+  }
+  .repos:empty { display: none; }
+  .repo {
+    font-family: var(--mono); font-size: 11px; padding: 4px 10px; border-radius: 999px;
+    border: 1px solid var(--line); background: var(--panel); color: var(--muted); cursor: pointer;
+  }
+  .repo:hover { border-color: var(--gold); }
+  .repo.on { border-color: var(--gold); color: var(--gold); }
+  .repo-tag {
+    font-family: var(--mono); font-size: 9.5px; color: var(--faint);
+    border: 1px solid var(--line); border-radius: 4px; padding: 0 5px;
+    max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+
   .campaigns {
     display: flex; gap: 10px; flex-wrap: wrap; padding: 0 32px; margin-top: 16px;
   }
@@ -266,6 +297,7 @@
   <div class="status" id="status">connecting…</div>
 </header>
 <div id="banner"></div>
+<section class="repos" id="repos"></section>
 <section class="campaigns" id="campaigns"></section>
 <main class="board" id="board"></main>
 <footer>
@@ -294,12 +326,20 @@
 
 <script>
 const POLL_MS = 2000
-const JOBS = ((new URLSearchParams(location.search).get('jobs') || 'jobs')).replace(/\/?$/, '/')
+const PARAMS = new URLSearchParams(location.search)
+const JOBS = (PARAMS.get('jobs') || 'jobs').replace(/\/?$/, '/')
 // Shared data (board, campaigns) lives beside a `jobs` state root; see ADR-0008.
 function dataDir(jobs) {
   return jobs.endsWith('jobs/') ? jobs.slice(0, -'jobs/'.length) : jobs
 }
-const DATA = dataDir(JOBS)
+const DATA = PARAMS.get('data') || dataDir(JOBS)
+// A stage with no live agent is stale after this many minutes (query override).
+const STALE_MIN = (() => {
+  const n = Number(PARAMS.get('stale'))
+  return Number.isFinite(n) && n > 0 ? n : 10
+})()
+// swarm=0 never polls campaigns; swarm=1 keeps polling when the dir is missing.
+const SWARM = PARAMS.get('swarm')
 
 // The seven chambers of the pipeline.
 const COLUMNS = [
@@ -312,7 +352,15 @@ const COLUMNS = [
   { label: 'Done', who: 'merged · rejected', stages: ['merged', 'rejected'], cls: 'done-col' },
 ]
 const STAGES = new Set(COLUMNS.flatMap((c) => c.stages))
-const LIVE = new Set(['intake', 'spec', 'build', 'gate', 'review', 'approve', 'merging'])
+// A stage that an agent drives, as opposed to a script stage (gate, merge).
+const AGENT_STAGES = new Set(['intake', 'spec', 'build', 'review', 'approve'])
+const STAGE_AGENT = {
+  intake: 'latveria-intake',
+  spec: 'latveria-spec',
+  build: 'latveria-builder',
+  review: 'inspectors',
+  approve: 'latveria-approver',
+}
 const SHORT = { code: 'code', ux: 'ux', ui: 'ui', security: 'sec' }
 
 const $ = (id) => document.getElementById(id)
@@ -321,6 +369,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
 
 let jobs = []
 let lastRender = ''
+let lastRepos = ''
 const roundCache = new Map()   // "<job>/<n>" -> verdicts of a settled round
 const reasonCache = new Map()   // "<job>" -> needs-human reason
 let openJobId = null
@@ -378,10 +427,107 @@ function roundRow(job, n, v) {
   return `<div class="round"><span class="r">R${n}</span>${cells.join('')}</div>`
 }
 
-function elapsed(job) {
-  const end = job.ended ? new Date(job.ended) : new Date()
-  const min = Math.max(0, Math.floor((end - new Date(job.started)) / 60000))
+function elapsed(job, now = Date.now()) {
+  const act = activity(job, now)
+  return `${act.label} ${duration(act.min)}`
+}
+
+function minutes(from, now) {
+  const t = new Date(from).getTime()
+  return Number.isFinite(t) ? Math.max(0, Math.floor((now - t) / 60000)) : 0
+}
+
+function duration(min) {
   return min >= 60 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}m` : `${min}m`
+}
+
+const agentOf = (job) => {
+  const current = job.agents?.current
+  return current && current.stage === job.stage ? current : null
+}
+const isDone = (job) => job.stage === 'merged' || job.stage === 'rejected'
+const isWaiting = (job) => job.stage === 'needs-info' || job.stage === 'needs-human'
+const isIdle = (job) =>
+  !agentOf(job) && !isDone(job) && !isWaiting(job) && AGENT_STAGES.has(job.stage)
+
+// What the elapsed time means: active only while a recorded agent is live.
+function activity(job, now = Date.now()) {
+  const agent = agentOf(job)
+  if (agent) {
+    return {
+      state: 'active',
+      label: 'active',
+      min: minutes(agent.started || job.stage_since || job.started, now),
+      stale: false,
+    }
+  }
+  if (isDone(job)) {
+    const end = job.ended ? new Date(job.ended).getTime() : now
+    return { state: 'done', label: 'done', min: minutes(job.started, end), stale: false }
+  }
+  const min = minutes(job.stage_since || job.started, now)
+  const label = job.stage === 'needs-human' ? 'waiting'
+    : job.stage === 'needs-info' ? 'asked'
+    : AGENT_STAGES.has(job.stage) ? 'idle' : job.stage
+  return {
+    state: label,
+    label,
+    min,
+    stale: (label === 'idle' || label === 'waiting') && min >= STALE_MIN,
+  }
+}
+
+function sessionChip(job) {
+  const agent = agentOf(job)
+  if (!agent || !agent.session) return ''
+  const id = String(agent.session)
+  if (agent.url && /^https?:\/\//i.test(String(agent.url))) {
+    return `<a class="session" href="${esc(agent.url)}" target="_blank" rel="noopener" title="Open agent session">${esc(id)}</a>`
+  }
+  return `<button class="session" data-copy="${esc(id)}" title="Copy session id">${esc(id)}</button>`
+}
+
+// The timestamp the displayed age counts from, for the tooltip.
+function sinceOf(job) {
+  const agent = agentOf(job)
+  if (agent) return agent.started || job.stage_since || job.started
+  if (isDone(job)) return job.ended || job.stage_since || job.started
+  return job.stage_since || job.started
+}
+
+function counts(list) {
+  return {
+    running: list.filter((j) => agentOf(j)).length,
+    idle: list.filter(isIdle).length,
+  }
+}
+
+// ---- Repos -----------------------------------------------------------------
+
+let repoFilter = PARAMS.get('repo') || 'all'
+
+function repoOf(job) {
+  return String(job.repo || '')
+}
+
+function shortRepo(repo) {
+  return String(repo).replace(/[\\/]+$/, '').split(/[\\/]/).pop() || String(repo)
+}
+
+function repos(list) {
+  return [...new Set(list.map(repoOf).filter(Boolean))].sort()
+}
+
+function filterJobs(list, filter) {
+  return filter === 'all' ? list : list.filter((job) => repoOf(job) === filter)
+}
+
+function repoChips(list, filter) {
+  const known = repos(list)
+  if (known.length < 2) return ''
+  const chip = (value, label) =>
+    `<button class="repo ${value === filter ? 'on' : ''}" data-repo-filter="${esc(value)}">${esc(label)}</button>`
+  return [chip('all', 'All repos'), ...known.map((repo) => chip(repo, shortRepo(repo)))].join('')
 }
 
 const link = (url, text) => {
@@ -415,10 +561,13 @@ async function humanReason(job) {
   return reason
 }
 
-function card(job, rounds, reason) {
-  const live = LIVE.has(job.stage)
+function card(job, rounds, reason, now = Date.now(), showRepo = false) {
+  const agent = agentOf(job)
+  const running = Boolean(agent)
+  const idle = isIdle(job)
   const human = job.stage === 'needs-human'
-  const done = job.stage === 'merged' || job.stage === 'rejected'
+  const done = isDone(job)
+  const act = activity(job, now)
   const [num, ...slug] = job.id.split('-')
   const flag = human ? '<span class="flag">your call</span>'
     : job.stage === 'needs-info' ? '<span class="flag wait">asked author</span>'
@@ -427,21 +576,28 @@ function card(job, rounds, reason) {
   const meta = [
     risk ? `<span class="risk-${esc(risk)}">${esc(risk)}</span>` : '',
     `<span>$${Number(job.cost_usd || 0).toFixed(2)}</span>`,
-    `<span>${elapsed(job)}</span>`,
+    `<span class="time ${act.state}" title="${esc(`${act.label} since ${sinceOf(job)}`)}">${act.label} ${duration(act.min)}</span>`,
   ].join('')
+  const liveness = running
+    ? `<div class="agent on">${esc(agent.name || job.stage)} running · ${duration(act.min)} ${sessionChip(job)}</div>`
+    : idle
+      ? `<div class="agent idle${act.stale ? ' stale' : ''}" title="${esc(act.stale ? `no agent for ${duration(act.min)}; run job.py next ${job.id}` : 'no agent running')}">waiting for ${esc(STAGE_AGENT[job.stage] || job.stage)} · idle ${duration(act.min)}</div>`
+      : ''
   const hint = human
     ? `<div class="hint">${job.pr ? `merge PR #${job.pr} to approve<br>` : ''}or give feedback: /latveria &lt;anything&gt;${reason ? `<br>${esc(reason)}` : ''}</div>`
     : ''
   return `
-    <article class="card ${live ? 'live' : ''} ${human ? 'human' : ''} ${done ? 'done' : ''} ${esc(job.stage)}"
+    <article class="card ${running ? 'live' : ''} ${idle ? 'idle' : ''} ${human ? 'human' : ''} ${done ? 'done' : ''} ${esc(job.stage)}"
              data-job="${esc(job.id)}" tabindex="0">
       <div class="card-top">
-        ${live ? '<span class="pulse" aria-label="running"></span>' : ''}
+        ${running ? '<span class="pulse" aria-label="running"></span>' : ''}
         <span class="num">${esc(num)} · ${esc(slug.join('-'))}</span>
+        ${showRepo && job.repo ? `<span class="repo-tag" title="${esc(job.repo)}">${esc(shortRepo(job.repo))}</span>` : ''}
         ${flag}
       </div>
       <p class="feature">${esc(job.title)}</p>
       <div class="links">${links(job)}</div>
+      ${liveness}
       ${rounds.length ? `<div class="rounds">${rounds.join('')}</div>` : ''}
       <div class="meta">${meta}</div>
       ${hint}
@@ -451,7 +607,10 @@ function card(job, rounds, reason) {
 async function render() {
   const problems = []
   const cards = new Map(COLUMNS.map((c) => [c, []]))
-  for (const job of jobs) {
+  if (repoFilter !== 'all' && !repos(jobs).includes(repoFilter)) repoFilter = 'all'
+  const shown = filterJobs(jobs, repoFilter)
+  const multi = repos(jobs).length > 1
+  for (const job of shown) {
     if (!STAGES.has(job.stage)) {
       problems.push(`Job ${job.id} has unknown stage "${job.stage}"`)
       continue
@@ -459,7 +618,7 @@ async function render() {
     const rounds = []
     for (let n = 1; n <= job.round; n++) rounds.push(roundRow(job, n, await roundVerdicts(job, n)))
     const reason = await humanReason(job)
-    cards.get(COLUMNS.find((c) => c.stages.includes(job.stage))).push(card(job, rounds, reason))
+    cards.get(COLUMNS.find((c) => c.stages.includes(job.stage))).push(card(job, rounds, reason, Date.now(), multi))
   }
   // Newest first within a column.
   const html = COLUMNS.map((c) => `
@@ -471,14 +630,19 @@ async function render() {
       ${cards.get(c).reverse().join('') || '<div class="empty">—</div>'}
     </section>`).join('')
   const banner = problems.map((p) => `<div class="banner">${esc(p)}</div>`).join('')
+  const chips = repoChips(jobs, repoFilter)
+  if (chips !== lastRepos) {
+    lastRepos = chips
+    $('repos').innerHTML = chips
+  }
   if (html + banner !== lastRender) {
     lastRender = html + banner
     $('board').innerHTML = html
     $('banner').innerHTML = banner
   }
-  const active = jobs.filter((j) => LIVE.has(j.stage)).length
+  const c = counts(jobs)
   const cost = jobs.reduce((sum, j) => sum + Number(j.cost_usd || 0), 0)
-  $('totals').textContent = `${active} running · $${cost.toFixed(2)} API-equivalent`
+  $('totals').textContent = `${c.running} running · ${c.idle} idle · $${cost.toFixed(2)} API-equivalent`
 }
 
 function setStatus(text, error = false) {
@@ -518,9 +682,19 @@ async function loadJobs() {
 
 // ---- Campaigns -------------------------------------------------------------
 
+// After a missing swarm dir, check once a minute instead of every poll.
+let campaignDelay = 0
 async function loadCampaigns() {
+  if (SWARM === '0') return []
+  if (campaignDelay > 0) { campaignDelay--; return [] }
   let listing
-  try { listing = await fetchText(`${DATA}swarm/`) } catch { return [] }
+  try {
+    listing = await fetchText(`${DATA}swarm/`)
+  } catch {
+    campaignDelay = SWARM === '1' ? 0 : 29
+    return []
+  }
+  campaignDelay = 0
   const doc = new DOMParser().parseFromString(listing, 'text/html')
   const ids = [...doc.querySelectorAll('a')]
     .map((a) => decodeURIComponent(a.getAttribute('href')))
@@ -655,6 +829,17 @@ function closeDrawer() {
 
 document.addEventListener('click', (e) => {
   if (e.target.closest('a')) return
+  const repoEl = e.target.closest('[data-repo-filter]')
+  if (repoEl) {
+    repoFilter = repoEl.dataset.repoFilter
+    lastRender = ''
+    return render()
+  }
+  const copyEl = e.target.closest('[data-copy]')
+  if (copyEl) {
+    navigator.clipboard?.writeText(copyEl.dataset.copy).catch(() => {})
+    return
+  }
   const cardEl = e.target.closest('[data-job]')
   if (cardEl) return openDrawer(cardEl.dataset.job)
   const fileEl = e.target.closest('[data-file]')

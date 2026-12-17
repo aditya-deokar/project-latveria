@@ -80,6 +80,25 @@ def _is_timestamp(value) -> bool:
     return True
 
 
+def _validate_agent(value, where: str) -> None:
+    """agents.current / agents.last: who runs a stage, and since when."""
+    if value is None:
+        return
+    if not isinstance(value, dict):
+        raise Refused(f"job.json: {where} is not an object")
+    for key in ("stage", "session"):
+        if not isinstance(value.get(key), str) or not value[key]:
+            raise Refused(f"job.json: {where}.{key} is missing or not a string")
+    if value["stage"] not in set(TRANSITIONS) | TERMINAL:
+        raise Refused(f"job.json: {where}.stage is unknown")
+    for key in ("name", "url", "reason"):
+        if value.get(key) is not None and not isinstance(value[key], str):
+            raise Refused(f"job.json: {where}.{key} is not a string")
+    for key in ("started", "ended"):
+        if value.get(key) is not None and not _is_timestamp(value[key]):
+            raise Refused(f"job.json: {where}.{key} is not an ISO timestamp")
+
+
 def validate_job(job: dict) -> None:
     if not isinstance(job, dict):
         raise Refused("job.json: not an object")
@@ -94,6 +113,8 @@ def validate_job(job: dict) -> None:
         raise Refused("job.json: started is not an ISO timestamp")
     if job.get("ended") is not None and not _is_timestamp(job["ended"]):
         raise Refused("job.json: ended is not an ISO timestamp")
+    if job.get("stage_since") is not None and not _is_timestamp(job["stage_since"]):
+        raise Refused("job.json: stage_since is not an ISO timestamp")
     pr = job.get("pr")
     if pr is not None and (not isinstance(pr, int) or isinstance(pr, bool)):
         raise Refused("job.json: pr is not an integer")
@@ -120,3 +141,5 @@ def validate_job(job: dict) -> None:
             )
             if not (as_list or as_map):
                 raise Refused("job.json: agents.reviewers is not a list of names or a mapping of names to tiers")
+        for key in ("current", "last"):
+            _validate_agent(agents.get(key), f"agents.{key}")

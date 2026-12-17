@@ -37,6 +37,7 @@ Supporting references:
 | [`phase-08-pilot-and-metrics.md`](phase-08-pilot-and-metrics.md) | **M3 Validated System** | Real-issue pilot, attention/quality baseline, retrospective |
 | [`phase-09-adapter-architecture.md`](phase-09-adapter-architecture.md) | **M4 Framework** | Core/adapters split, contracts, memory, recovery, policy hardening |
 | [`phase-10-release-marketplace.md`](phase-10-release-marketplace.md) | **M5 Distribution** | Release engineering, CI, npm + Marketplace distribution |
+| [`phase-11-ux-reliability.md`](phase-11-ux-reliability.md) | **Post-0.3.0 hardening** | Truthful board liveness, project init, local jobs, orchestration ergonomics (from the 2026-12-17 real-job report) |
 
 ## 2. How to execute the plan
 
@@ -93,4 +94,5 @@ Supporting references:
 | 07 OpenCode target | ✅ Complete (M2: both surfaces working) |
 | 08 Pilot & metrics | ✅ Complete (5/5 merged, baseline recorded) |
 | 09 Adapter architecture | ✅ Complete (strict validation passes) |
-| 10 Release & distribution | ◐ v0.2.0 published on npm; v0.3.0 prepared on `audit-2026-12-17` (publish pending); v1.0/Marketplace submission pending |
+| 10 Release & distribution | ◐ v0.2.0 published on npm; v0.4.0 prepared on `ux-reliability-2026-12-17` (publish pending); v1.0/Marketplace submission pending |
+| 11 UX & reliability | ✅ Phases 0–6 complete: PR [#5](https://github.com/aditya-deokar/project-latveria/pull/5) open (stacked on #4); publish pending |

@@ -1,0 +1,18 @@
+# job.py doctor run inside repo-b with an inherited LATVERIA_STATE_ROOT
+# repo:    C:\Users\adity\AppData\Local\Temp\opencode\latveria-ux-demo\repo-b
+# expected state root: C:\Users\adity\AppData\Local\Temp\opencode\latveria-ux-demo\repo-b\.latveria\jobs
+# actual:  C:\Users\adity\AppData\Local\Temp\opencode\latveria-ux-demo\repo-a\.latveria\jobs
+
+ok   python: 3.14.0
+ok   git: git version 2.43.0.windows.1
+ok   gh: C:\Program Files\GitHub CLI\gh.EXE
+ok   gh auth: github.com
+ok   config.json: 21 keys from C:\Users\adity\AppData\Local\Temp\opencode\latveria-ux-demo\repo-b\latveria\config.json
+ok   state root: C:\Users\adity\AppData\Local\Temp\opencode\latveria-ux-demo\repo-a\.latveria\jobs
+ok   data root: C:\Users\adity\AppData\Local\Temp\opencode\latveria-ux-demo\repo-a\.latveria
+ok   board: 0 entries in C:\Users\adity\AppData\Local\Temp\opencode\latveria-ux-demo\repo-a\.latveria\board
+ok   swarm config: max_variants 3, lanes tools, context, prompt, failures
+ok   dashboard: C:\Users\adity\AppData\Local\Temp\opencode\latveria-ux-demo\repo-b\latveria\dashboard.html
+ok   checks.ps1: C:\Users\adity\AppData\Local\Temp\opencode\latveria-ux-demo\repo-b\latveria\checks.ps1
+note: on Windows prefer checks_argv (a list) over checks_command; quotes survive the split
+ok   checks command: bash latveria/checks.sh

@@ -1,0 +1,12 @@
+# Child sessions are hidden from `opencode session list`
+# commands: opencode session list  vs  opencode api GET /api/session
+api sessions: 50; with parentID: 37
+cli listed:   21; of those with parentID: 0
+
+example children (id <- parentID, title):
+  ses_d7f680973ffeEhqEblYDkseGkJ <- ses_d7fe56e9affemFw334EXBfgfz6  Final approval gate
+  ses_d7f89502cffeKWIRFck3i05Hl9 <- ses_d7fe56e9affemFw334EXBfgfz6  UX review round 1
+  ses_d7fca0451ffekn4VRCWR8qPunD <- ses_d7fe56e9affemFw334EXBfgfz6  Spec for editor clarity slice
+  ses_d7fd31c57ffe80rQoqHI1uBG95 <- ses_d7fe56e9affemFw334EXBfgfz6  Latveria intake for editor job
+  ses_d7fda8c75ffeaT9bq1e4SVYETU <- ses_d8769f993ffe3z8jeKPWDrgxWB  PA3 stores taxonomy slice
+  ses_d7fda8a7bffettQXx5AJh2RyMr <- ses_d8769f993ffe3z8jeKPWDrgxWB  MA5 merchant profile returns

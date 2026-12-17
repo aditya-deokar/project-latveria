@@ -29,10 +29,12 @@ Quick reference for the shipped surfaces. Canonical names live in
 ## Engine commands (`latveria/bin/job.py`)
 
 ```text
-queue · create <issue> · start <issue> · advance <job> <stage> · resume <job>
-merge <job> · feedback <job> · reject <job> · agents <job> <json> · sync <job>
-summary [<job>...] · status [<job>] [--json] · context <job> · doctor
-recover [--apply] · cleanup
+queue · create <issue> · create --local <brief> · start <issue> · advance <job> <stage> · resume <job>
+merge <job> [--prune] · feedback <job> · reject <job> · agents <job> <json>
+agent-start <job> <stage> <session> · agent-done <job> <stage> · sync <job>
+summary [<job>...] · status [<job>] [--json] · context <job> · next <job> [--json] (resume is an alias)
+init [--source] [--base] [--force] [--sync] · doctor [--strict]
+dashboard [--host H] [--port N] [--no-open] · recover [--apply] · cleanup
 board post <channel> [--job] [--thread] [--kind] [--author] [--ref]   (body on stdin)
 board read <channel> [--limit] [--since] · board search <query> [--channel] [--limit]
 variants list <job> · variants start <job> <lane>... · variants select <job>
@@ -88,7 +90,8 @@ Global flags: `--dry-run`, `--surface <antigravity|opencode|cli>`.
 `routing{risk: {inspector: tier}}`,
 `surface_reviewers{surface: {inspector: tier}}`,
 `protected_paths`, `ports{base,step}`, `checks_command`, `checks_argv`,
-`checks_timeout_s`, `checks_env_allow`,
+`checks_timeout_s`, `checks_env_allow`, `worktree_setup_argv`,
+`worktree_setup_timeout_s`,
 `state_root`, `data_root`, `board{max_len,min_post_gap_s,digest_entries,search_hits,digest_chars}`,
 `swarm{enabled,max_variants,pick,lanes,campaign{budget_usd,max_rounds,max_candidates,max_wall_clock_h,require_human_merge,lanes},sandbox{enabled,image,network,cpus,memory_mb,pids_limit,user,timeout_s}}`,
 `forge{runs,min_pass_delta,max_pass_drop,token_cut,seconds_cut,lines_cut,size_max_seconds_ratio,run_timeout_s,deadline_s,baseline_max_age_s,baseline_keep,noise_pass_rate,size_globs}`,

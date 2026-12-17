@@ -1,0 +1,19 @@
+﻿# Latveria Doombots registered on the running OpenCode server
+# command: opencode api GET /api/agent   (filtered to id latveria-*)
+# total agents on the server: 15; Latveria: 8
+- latveria-approver  mode=subagent  hidden=False
+    Latveria final gate. After an all-PASS review round, decides whether the PR merges (APPROVE) or goes to a human (ESCALATE), and writes decision.md.
+- latveria-builder  mode=subagent  hidden=False
+    Latveria pipeline step 3. Implements the spec on the job branch, verifies acceptance criteria, commits, pushes, opens the draft PR, writes build.md and runs the gate before finishing.
+- latveria-intake  mode=subagent  hidden=False
+    Latveria pipeline step 1. Judges a GitHub issue (ACCEPT, NEEDS-INFO or REJECT), rates its risk and surfaces, and writes intake.md.
+- latveria-review-code  mode=subagent  hidden=False
+    Latveria review lens. Reviews a job branch for correctness, simplicity, reuse, conventions and tests, and writes round-N/review-code.md.
+- latveria-review-security  mode=subagent  hidden=False
+    Latveria review lens. Reviews a job branch for security issues and writes round-N/review-security.md.
+- latveria-review-ui  mode=subagent  hidden=False
+    Latveria review lens. Reviews a job branch for visual design consistency and writes round-N/review-ui.md.
+- latveria-review-ux  mode=subagent  hidden=False
+    Latveria review lens. Reviews a job branch for user experience (flows, states, copy, accessibility) and writes round-N/review-ux.md.
+- latveria-spec  mode=subagent  hidden=False
+    Latveria pipeline step 2. Turns an accepted issue and intake's scope into a specification with testable acceptance criteria (spec.md).

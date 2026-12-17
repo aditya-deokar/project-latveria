@@ -1,0 +1,13 @@
+# Latveria tools on the OpenCode surface
+# opencode plugin list (real):
+latveria          local    C:\Users\adity\Documents\Project Latveria\.opencode\plugins\latveria
+latveria          local    C:\Users\adity\Documents\Project Latveria\.opencode\plugins\latveria
+# No runtime tool-listing endpoint exists in this OpenCode build:
+#   GET /api/tool, /api/tools, /api/session/<id>/tools -> 404
+# The plugin registers the namespace and these tools (source, index.ts):
+  name: "latveria",
+  name: "latveria",
+  name: "job",
+  name: "gate",
+  name: "route",
+  name: "status",

@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-2A7F4F)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-E0A62D?logo=python&logoColor=white)](https://www.python.org)
 [![Surfaces: Antigravity | OpenCode](https://img.shields.io/badge/surfaces-Antigravity%20%7C%20OpenCode-1d261e)](#requirements)
-[![Version](https://img.shields.io/badge/version-0.3.0-E0A62D)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.4.0-E0A62D)](CHANGELOG.md)
 
 Project Latveria is an autonomous software engineering framework: specialized
 agents take a GitHub issue through intake, specification, implementation,
@@ -46,7 +46,7 @@ needs-human queue.*
 
 ## Status
 
-Early development (`0.3.0`). The engine, both surface plugins, the pilot and the
+Early development (`0.4.0`). The engine, both surface plugins, the pilot and the
 test suite are in place; Antigravity installation validation and marketplace
 submission are pending. See [`plan/`](plan/README.md) and [`audit.md`](audit.md).
 
@@ -74,7 +74,7 @@ Or copy this folder into `.agents/plugins/latveria/` (workspace) or
 **OpenCode V2:** install the published plugin:
 
 ```bash
-opencode plugin add latveria-opencode@0.3.0
+opencode plugin add latveria-opencode@0.4.0
 ```
 
 Or, in this repository, the local plugin at `.opencode/plugins/latveria/` auto-loads.
@@ -90,6 +90,50 @@ Optional model-tier mapping: `.opencode/latveria-models.json`
 2. Open an issue and label it `latveria`.
 3. Run `/latveria run` (drain the queue) or `/latveria run <n>` (one issue).
 4. Merge the PR to approve, or give feedback / reject from the same command.
+
+### Local mode (no GitHub)
+
+The same engine runs without GitHub: useful for a new project, an offline
+machine, or trying Latveria before installing the plugin.
+
+```bash
+python latveria/bin/job.py init          # copy the engine in, write config/excludes, run doctor
+python latveria/bin/job.py create --local brief.md
+python latveria/bin/job.py next 001-my-brief   # the exact agent, header and command
+python latveria/bin/job.py dashboard     # serve the board and state on localhost
+```
+
+`brief.md` is plain Markdown: the first `# Title` heading is the title and the
+rest is the body (or pass `--title` / `--body`). A local job never calls `gh`.
+At approval, `job.py merge <id>` merges its branch into the base branch in the
+main checkout; the branch and worktree stay unless you pass `--prune`.
+
+## Common confusions
+
+- **The state root is not where I expect.** `LATVERIA_STATE_ROOT` (or
+  `state_root` in `config.json`) wins over `<repo>/.latveria/jobs`. An inherited
+  value can put another project's jobs on your board; jobs record their repo,
+  `summary`/`status`/the board separate them, and `doctor` says when the root is
+  an env override.
+- **Dry-run fixture vs local job.** `LATVERIA_DRY_ISSUE_FILE` is the legacy way
+  to feed a fake `gh issue view` JSON into `--dry-run`. To work from a brief
+  without GitHub, use `create --local`; it needs no fixture.
+- **A fresh worktree cannot run the checks.** Worktrees do not share
+  `node_modules` or other installed dependencies. Set `worktree_setup_argv`
+  (for example `["npm", "ci"]`) and optionally `worktree_setup_timeout_s`; it
+  runs right after the worktree is created. A failed setup is reported but
+  does not block the job.
+- **The board is empty or every request 404s.** The board fetches files over
+  HTTP: serve the directory and pass `?jobs=/jobs/&data=/data/`, or just run
+  `job.py dashboard`. Opening `dashboard.html` from disk does not work.
+- **Subagent sessions are missing from `opencode session list`.** Child
+  sessions are hidden from the CLI; `opencode api GET /api/session` lists them
+  with `parentID`, and the desktop UI shows them.
+- **Local, dry-run, real.** Local: no GitHub at all, real git and checks, local
+  merge. `--dry-run`: the GitHub flow simulated (no writes or merges) on real
+  worktrees. Real: the full GitHub flow.
+- **Jobs from another project on my board.** A shared state root: filter by
+  repo on the board, or set `LATVERIA_STATE_ROOT` per project.
 
 ## Development
 
