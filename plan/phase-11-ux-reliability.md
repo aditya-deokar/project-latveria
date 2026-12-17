@@ -495,7 +495,8 @@ and verifies the workaround.
 
 ### Branch and commits
 
-- Branch `ux-reliability-2026-12-17` from `main` after PR #4 merges.
+- Branch `ux-reliability-2026-12-17` from the current `audit-2026-12-17` head
+  (PR #4 is still open; the new PR is stacked on it and says so).
 - One commit per phase (`fix(state): ...`, `feat(init): ...`, ...), each
   green before the next; the plan checkboxes are updated in the same commit.
 - Version `0.4.0` in `plugin.json`, the OpenCode `package.json`/lockfile,
@@ -520,7 +521,17 @@ and verifies the workaround.
 Full suite before the PR:
 `python -m unittest discover -s latveria/tests -p "test_*.py"`.
 
+Results (2026-12-17, `0.4.0`): **194 Python tests OK** (1 Docker test skipped),
+20 dashboard tests, 6 plugin tests, `tsc` clean, `check-pack` 46 files, ruff
+and mypy clean.
+
 ### Screenshot click-through (exact script for the final capture)
+
+The final pack reuses the captures from Phases 1–3 (indexed in
+`plan/evidence/ux-reliability-2026-12-17/`): no board UI changed after them
+except the time-label `title`, which a still cannot show. The OpenCode chrome is
+not capturable in this session, so its surface is the Phase 5 text captures. The
+script below is the recipe when a fresh capture is wanted:
 
 1. `python latveria/tests/fixtures/ux_demo.py` → state root with jobs 001–003.
 2. `python latveria/bin/job.py dashboard --no-open --port 0` → open the URL.
@@ -561,14 +572,14 @@ Full suite before the PR:
 
 ### Definition of Done
 
-- [ ] All 14 items are fixed, documented or explicitly declared out of scope
+- [x] All 14 items are fixed, documented or explicitly declared out of scope
   with a reason (OC-01 is documented).
-- [ ] Full suite green; ruff, mypy, tsc, node tests and check-pack green.
-- [ ] The evidence index `plan/evidence/ux-reliability-2026-12-17/README.md`
+- [x] Full suite green; ruff, mypy, tsc, node tests and check-pack green.
+- [x] The evidence index `plan/evidence/ux-reliability-2026-12-17/README.md`
   links every screenshot and log to the issue it proves.
-- [ ] Before/after screenshots exist for every dashboard change; the OpenCode
+- [x] Before/after screenshots exist for every dashboard change; the OpenCode
   surface is captured or explained.
-- [ ] `0.4.0` is aligned across manifests, README and CHANGELOG.
+- [x] `0.4.0` is aligned across manifests, README and CHANGELOG.
 - [ ] PR opened with the template above and the plan checkboxes updated.
 
 ---

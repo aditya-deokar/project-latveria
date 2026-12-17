@@ -7,6 +7,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-17
+
 ### Added
 
 - `job.py init`: installs the engine into a project (runtime files, config, `.gitignore` excludes), detects the base branch, records the engine source and file hashes in `.latveria/engine.json`, and runs `doctor`. `job.py doctor` now warns about engine drift (`--strict` fails) and `init --sync` restores it.
@@ -142,7 +144,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   CLI.
 - Pilot metrics have not been collected yet (`metrics/BASELINE.md`).
 
-[Unreleased]: https://github.com/aditya-deokar/project-latveria/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/aditya-deokar/project-latveria/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/aditya-deokar/project-latveria/releases/tag/v0.4.0
 [0.3.0]: https://github.com/aditya-deokar/project-latveria/releases/tag/v0.3.0
 [0.2.0]: https://github.com/aditya-deokar/project-latveria/releases/tag/v0.2.0
 [0.1.1]: https://github.com/aditya-deokar/project-latveria/releases/tag/v0.1.1
